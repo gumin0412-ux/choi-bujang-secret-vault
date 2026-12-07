@@ -57,7 +57,12 @@ export default async function handler(req, res) {
     });
 
   } catch {
-    console.error('SUPABASE_CONNECTION_FAILED');
+    console.error('SUPABASE_CONNECTION_FAILED', {
+  nodeVersion: process.version,
+  urlFormatOK: /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url),
+  keyFormatOK: /^sb_secret_[A-Za-z0-9_-]+$/.test(key),
+  webSocketAvailable: typeof WebSocket !== 'undefined'
+});
 
     return res.status(502).json({
       error: '자료를 불러올 수 없습니다.'
