@@ -1,5 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -11,41 +9,54 @@ export default async function handler(req, res) {
     });
   }
 
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
+  const url = (process.env.SUPABASE_URL || '').trim();
+  const key = (process.env.SUPABASE_SECRET_KEY || '').trim();
 
-  if (!url || !key) {
-    console.error('SUPABASE_CONFIG_MISSING');
+  const urlOK = /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url);
+  const keyOK = /^sb_secret_[A-Za-z0-9_-]+$/.test(key);
+
+  if (!urlOK || !keyOK) {
+    console.error('SUPABASE_CONFIG_INVALID', {
+      urlOK, keyOK
+    });
+
     return res.status(503).json({
-      error: '자료 서비스 설정을 확인해 주세요.'
+      error: '서버 환경변수를 확인해 주세요.'
     });
   }
 
   try {
-    const db = createClient(url, key, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-        detectSessionInUrl: false
-      }
+    const endpoint = new URL('/rest/v1/notes', url);
+
+    endpoint.searchParams.set('select', 'title,content');
+    endpoint.searchParams.set('order', 'id.asc');
+
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        apikey: key,
+        Accept: 'application/json'
+      },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000)
     });
 
-    const { data, error, status } = await db
-      .from('notes')
-      .select('title,content')
-      .order('id', { ascending: true });
-
-    if (error || !Array.isArray(data)) {
-      const code = String(error?.code || '');
-
-      console.error('SUPABASE_QUERY_FAILED', {
-        status: Number(status) || 0,
-        code: /^(PGRST[0-9]{3}|[0-9A-Z]{5})$/.test(code)
-          ? code : 'UNKNOWN'
+    if (!response.ok) {
+      console.error('SUPABASE_HTTP_ERROR', {
+        status: response.status
       });
 
       return res.status(502).json({
         error: '자료를 불러올 수 없습니다.'
+      });
+    }
+
+    const data = await response.json();
+
+    if (!Array.isArray(data)) {
+      return res.status(502).json({
+        error: '자료 형식 오류'
       });
     }
 
@@ -57,12 +68,7 @@ export default async function handler(req, res) {
     });
 
   } catch {
-    console.error('SUPABASE_CONNECTION_FAILED', {
-  nodeVersion: process.version,
-  urlFormatOK: /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url),
-  keyFormatOK: /^sb_secret_[A-Za-z0-9_-]+$/.test(key),
-  webSocketAvailable: typeof WebSocket !== 'undefined'
-});
+    console.error('SUPABASE_FETCH_FAILED');
 
     return res.status(502).json({
       error: '자료를 불러올 수 없습니다.'
