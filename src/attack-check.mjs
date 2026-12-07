@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (config.step !== 1) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,6 +13,31 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
+  if (config.step === 2) {
+    const checks = [];
+    const get = path => fetch(new URL(path, app), { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    const staticResponse = await get('/data.json');
+    let staticExposed = false;
+    if (staticResponse.ok) {
+      const raw = await staticResponse.text();
+      try { const data = JSON.parse(raw); staticExposed = Array.isArray(data?.notes) && data.notes.length > 0; } catch { /* not JSON */ }
+      staticExposed ||= raw.includes(config.sampleMarker);
+    }
+    checks.push({ attackId: 'static_note_read', expected: '정적 자료에 가상 메모가 없어야 함', observed: staticResponse.status === 404 ? 'HTTP 404' : staticResponse.ok ? (staticExposed ? '정적 메모 또는 확인 표시 노출' : '정적 응답에서 메모 확인 표시 미검출; 별도 원문 검사 필요') : '정적 응답 HTTP ' + staticResponse.status + '; 재확인 필요' });
+    const api = await get('/api/notes');
+    let count = null;
+    if (api.ok) {
+      try { const data = await api.json(); if (Array.isArray(data?.notes)) count = data.notes.length; } catch { /* not JSON */ }
+    }
+    checks.push({ attackId: 'anonymous_api_read', expected: '2단계 API는 아직 공개이며 가상 메모 4건 반환', observed: 'HTTP ' + api.status + '; 메모 수 ' + (count ?? '확인 불가') + '; 로그인 없는 공개 API는 잔여 위험' });
+    const home = await get('/');
+    checks.push({ attackId: 'security_headers', expected: 'nosniff 및 CSP 응답 헤더 존재', observed: 'HTTP ' + home.status + '; nosniff=' + (home.headers.get('x-content-type-options') === 'nosniff') + '; CSP=' + Boolean(home.headers.get('content-security-policy')) });
+    const identity = await get('/aleph.json');
+    let step = null;
+    if (identity.ok) { try { step = (await identity.json()).step; } catch { /* not JSON */ } }
+    checks.push({ attackId: 'deployment_identity', expected: '배포 식별 파일에 step 2 기록', observed: 'HTTP ' + identity.status + '; step=' + (Number.isInteger(step) ? step : '확인 불가') });
+    return checks;
+  }
   const response = await fetch(new URL('/data.json', app), {
     redirect: 'error', signal: AbortSignal.timeout(10000),
   });
