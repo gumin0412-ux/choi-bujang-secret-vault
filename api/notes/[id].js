@@ -1,4 +1,4 @@
-﻿import {
+import {
   responseHeaders,
   requireLogin,
   isUUID,
@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   const auth = await requireLogin(req, res);
   if (!auth) return;
 
-  const { database } = auth;
+  const { identity, database } = auth;
   const id = req.query.id;
 
   if (!isUUID(id)) {
@@ -26,6 +26,7 @@ export default async function handler(req, res) {
       .from('notes')
       .select('id,title,content')
       .eq('id', id)
+      .eq('owner_id', identity.userId)
       .maybeSingle();
 
     if (error) {
@@ -57,6 +58,7 @@ export default async function handler(req, res) {
         content: req.body.body
       })
       .eq('id', id)
+      .eq('owner_id', identity.userId)
       .select('id,title,content')
       .maybeSingle();
 
@@ -80,6 +82,7 @@ export default async function handler(req, res) {
       .from('notes')
       .delete()
       .eq('id', id)
+      .eq('owner_id', identity.userId)
       .select('id')
       .maybeSingle();
 
