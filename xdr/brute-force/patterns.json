@@ -1,0 +1,12 @@
+[
+  {
+    "name": "password_guessing",
+    "condition": "짧은 시간 동안 동일 출발 주소에서 반복적인 로그인 실패가 확인됨",
+    "evidence": "MITRE ATT&CK T1110.001 Password Guessing"
+  },
+  {
+    "name": "password_spraying",
+    "condition": "여러 계정에 동일 비밀번호를 시도했다는 상관분석 경보가 확인됨",
+    "evidence": "MITRE ATT&CK T1110.003 Password Spraying"
+  }
+]
