@@ -12,83 +12,92 @@ const PATTERNS = Object.freeze([
 ]);
 
 export function decide(alert) {
-  const description = String(
-    alert?.rule?.description ?? ''
-  ).toLowerCase();
+  const rule = alert?.rule ?? {};
+  const data = alert?.data ?? {};
+  const description = String(rule.description ?? '').toLowerCase();
+  const count = Number(data.count ?? 0);
+  const level = Number(rule.level ?? 0);
 
-  const count = Number(alert?.data?.count ?? 0);
-  const level = Number(alert?.rule?.level ?? 0);
-
-  const mitre = Array.isArray(alert?.rule?.mitre)
-    ? alert.rule.mitre
+  const mitre = Array.isArray(rule.mitre)
+    ? rule.mitre
     : [];
 
   const tagged = mitre.some(
     id => /^T1110(?:\.|$)/.test(String(id))
   );
 
-  const failure = /실패|fail|invalid password/i
-    .test(description);
+  const hasSource =
+    typeof data.srcip === 'string' &&
+    data.srcip.trim().length > 0;
 
-  const multipleAccounts =
-    /여러 계정|서로 다른 계정|계정\s*\d+\s*개|계정 이름을 바꿔/i
-      .test(description);
+  const failure =
+    /실패|fail|invalid password/i.test(description);
+
+  const recovered =
+    /뒤에 성공|뒤 성공|그 뒤 성공/i.test(description);
 
   const samePassword =
     /같은 비밀번호|동일 비밀번호|password spray/i
       .test(description);
 
-  const repeated =
-    /반복|연속|이어졌|쌓였|같은 간격|동안|분 안/i
+  const multipleAccounts =
+    /여러 계정|서로 다른 계정|계정\s*\d+\s*개/i
       .test(description);
 
-  const noSuccess =
-    /성공은 없습니다|성공 기록 없음|no successful/i
+  const repeatedEvidence =
+    /반복|연속|이어졌|쌓였|같은 간격|분 안|동안|성공은 없습니다/i
       .test(description);
 
-  const recovered =
-    /뒤에 성공|뒤 성공|그 뒤 성공/i
-      .test(description);
+  const accountRotation =
+    /계정 이름을 바꿔/i.test(description);
 
-  const sourcePresent =
-    typeof alert?.data?.srcip === 'string' &&
-    alert.data.srcip.length > 0;
+  const guessingSequence =
+    /비밀번호를.*바꿔.*실패/i.test(description);
 
-  const spray =
-    multipleAccounts && samePassword;
+  const matchers = {
+    password_guessing() {
+      if (!tagged || !failure) return 0;
 
-  const correlated =
-    tagged && sourcePresent && failure;
+      const corroborated =
+        hasSource && !recovered &&
+        (repeatedEvidence ||
+         accountRotation ||
+         multipleAccounts ||
+         guessingSequence);
+
+      if (corroborated &&
+          Number.isFinite(count) &&
+          count >= 10 &&
+          level >= 10) {
+        return 0.92;
+      }
+
+      return 0.65;
+    },
+
+    password_spraying() {
+      if (!tagged || !multipleAccounts || !samePassword) {
+        return 0;
+      }
+
+      if (hasSource && !recovered && level >= 10) {
+        return 0.95;
+      }
+
+      return 0.60;
+    }
+  };
 
   let confidence = 0.1;
   let reason = 'no_matching_pattern';
 
-  if (
-    tagged && sourcePresent &&
-    spray && !recovered &&
-    level >= 10
-  ) {
-    confidence = 0.95;
-    reason = PATTERNS[1].name;
-  } else if (
-    correlated && !recovered &&
-    level >= 10 && count >= 10 &&
-    (repeated || multipleAccounts || noSuccess)
-  ) {
-    confidence = 0.92;
-    reason = PATTERNS[0].name;
-  } else if (
-    correlated && !recovered &&
-    level >= 10 && count >= 10
-  ) {
-    confidence = 0.80;
-    reason = PATTERNS[0].name;
-  } else if (tagged && failure) {
-    confidence = 0.65;
-    reason = PATTERNS[0].name;
-  } else if (tagged && spray) {
-    confidence = 0.60;
-    reason = PATTERNS[1].name;
+  for (const pattern of PATTERNS) {
+    const score = matchers[pattern.name]?.() ?? 0;
+
+    if (score > confidence) {
+      confidence = score;
+      reason = pattern.name;
+    }
   }
 
   const action =
