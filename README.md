@@ -34,3 +34,23 @@ Git grep에서 종료값 1은 일치 없음이며 2 이상은 오류입니다. �
 
 ## 후속 단계 및 보존
 AGENTS.md의 작업 단위와 저장점 규칙을 따릅니다. 후속 인증·정책·탐지는 각 단계의 실제 계약에 맞춰 구현합니다. 기존 ai/threat-intel, decider, detect, xdr 및 제출 묶음 스크립트와 judgeIssuer를 유지합니다.
+
+## 2단계 추가 검증 결과 (2026-12-09)
+
+- Supabase 가상 메모: 4건
+- RLS 활성화: true
+- anon 읽기 권한: false
+- authenticated 읽기 권한: false
+- service_role 읽기 권한: true
+- 서버 API: HTTP 200
+- 공개 data.json: HTTP 404
+- 배포 식별 정보: step 2
+- GitHub 최신 파일 원문 검색: 미검출 (exit 1)
+- 로컬 Git 원문 검색: 미검출 (exit 1)
+- 검증 당시 커밋: 834423c343fd799f618133a0c64ec88e9cbec230
+
+### 잔여 보안 위험
+
+/api/notes는 아직 로그인 없이 접근 가능한 공개 API이다.
+옛 공개 커밋과 옛 배포가 남을 수 있으므로 과거 노출이 해소된 것은 아니다.
+위 결과는 자체 검증이며 심판 판정과 구분한다.
