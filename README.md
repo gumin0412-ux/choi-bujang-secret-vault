@@ -234,8 +234,8 @@ node xdr/brute-force/respond.mjs
 
 - MITRE ATT&CK T1190 기반 공격 패턴 작성
 - 원본 경보: 26건
-- block: 1건
-- alert: 16건
+- block: 8건
+- alert: 9건
 - record: 9건
 - 자체 검사 정상 이벤트 오차단: 0건
 - 임시 거부 규칙 후보 생성

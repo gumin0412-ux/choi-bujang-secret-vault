@@ -1,27 +1,22 @@
 [
-    {
-        "value":  [
-                      {
-                          "name":  "sql_injection",
-                          "condition":  "웹 요청 인자에서 비정상적인 SQL 구문과 주입 공격 근거가 확인됨",
-                          "evidence":  "MITRE ATT\u0026CK T1190 - 공개 웹 애플리케이션 취약점 악용"
-                      },
-                      {
-                          "name":  "cross_site_scripting",
-                          "condition":  "웹 요청 인자에서 실행 가능한 스크립트 삽입의 근거가 확인됨",
-                          "evidence":  "MITRE ATT\u0026CK T1190 관련 공개 웹 애플리케이션 입력 취약점"
-                      },
-                      {
-                          "name":  "path_traversal",
-                          "condition":  "웹 요청에서 허용된 경로 범위를 벗어나려는 반복적인 상위 경로 참조가 확인됨",
-                          "evidence":  "MITRE ATT\u0026CK T1190 관련 공개 웹 애플리케이션 경로 취약점 악용"
-                      }
-                  ],
-        "Count":  3
-    },
-    {
-        "name":  "command_injection",
-        "condition":  "웹 요청에서 비정상적인 명령 구분 및 명령어 주입 근거가 반복적으로 관찰됨",
-        "evidence":  "MITRE ATT\u0026CK T1190 관련 공개 애플리케이션 입력 취약점 악용"
-    }
+  {
+    "name": "sql_injection",
+    "condition": "웹 요청 인자에서 비정상적인 SQL 구문과 주입 공격 근거가 확인됨",
+    "evidence": "MITRE ATT&CK T1190 - 공개 웹 애플리케이션 취약점 악용"
+  },
+  {
+    "name": "cross_site_scripting",
+    "condition": "웹 요청 인자에서 실행 가능한 스크립트 삽입의 근거가 확인됨",
+    "evidence": "MITRE ATT&CK T1190 관련 공개 웹 애플리케이션 입력 취약점"
+  },
+  {
+    "name": "path_traversal",
+    "condition": "웹 요청에서 허용된 경로 범위를 벗어나려는 반복적인 상위 경로 참조가 확인됨",
+    "evidence": "MITRE ATT&CK T1190 관련 공개 웹 애플리케이션 경로 취약점 악용"
+  },
+  {
+    "name": "command_injection",
+    "condition": "웹 요청에서 비정상적인 명령 구분 및 명령어 주입 근거가 반복적으로 관찰됨",
+    "evidence": "MITRE ATT&CK T1190 관련 공개 애플리케이션 입력 취약점 악용"
+  }
 ]
