@@ -54,3 +54,15 @@ AGENTS.md의 작업 단위와 저장점 규칙을 따릅니다. 후속 인증·�
 /api/notes는 아직 로그인 없이 접근 가능한 공개 API이다.
 옛 공개 커밋과 옛 배포가 남을 수 있으므로 과거 노출이 해소된 것은 아니다.
 위 결과는 자체 검증이며 심판 판정과 구분한다.
+
+### 정적 자료 및 로컬 시험 검증
+
+- Vercel / : 가상 메모 원문 미검출
+- Vercel /notes.js : 가상 메모 원문 미검출
+- Vercel /data.json : HTTP 404
+- Vercel /aleph.json : 가상 메모 원문 미검출
+- 로컬 public 디렉터리 : 가상 메모 원문 미검출
+- npm ci : 성공
+- npm 패키지 취약점 검사 : 0건
+- 로컬 빌드 : 성공
+- test:r5 : 2 passed, 0 failed
