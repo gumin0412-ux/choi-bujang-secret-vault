@@ -229,3 +229,22 @@ node xdr/brute-force/respond.mjs
 
 자체 검증 결과는 운영 심판 판정과 구분한다.
 
+
+## 추가 과제 - 웹 주입 공격 탐지
+
+- MITRE ATT&CK T1190 기반 공격 패턴 작성
+- 원본 경보: 26건
+- block: 1건
+- alert: 16건
+- record: 9건
+- 자체 검사 정상 이벤트 오차단: 0건
+- 임시 거부 규칙 후보 생성
+- 기존 원본 경보 및 ZTNA 규칙 보존
+- 실제 ZTNA 연결: 미완료
+
+실행 방법:
+npm.cmd run xdr:run -- web-injection
+node xdr/web-injection/respond.mjs
+
+자체 검증 결과는 운영 심판 판정과 구분한다.
+
