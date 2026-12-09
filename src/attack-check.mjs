@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,6 +13,74 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
+  if (config.step === 3) {
+    const checks = [];
+
+    const get = path => fetch(new URL(path, app), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      cache: 'no-store',
+    });
+
+    const staticResponse = await get('/data.json');
+
+    checks.push({
+      attackId: 'static_note_read',
+      expected: 'HTTP 404 또는 정적 메모 미노출',
+      observed: `HTTP ${staticResponse.status}`
+    });
+
+    const anonymous = await get('/api/notes');
+
+    checks.push({
+      attackId: 'anonymous_api_read',
+      expected: '로그인 없는 요청은 자료 없이 거부',
+      observed: `HTTP ${anonymous.status}`
+    });
+
+    const invalid = await fetch(new URL('/api/notes', app), {
+      headers: { Authorization: 'Bearer invalid-token' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      cache: 'no-store',
+    });
+
+    checks.push({
+      attackId: 'invalid_login_token',
+      expected: '잘못된 토큰은 자료 없이 거부',
+      observed: `HTTP ${invalid.status}`
+    });
+
+    const home = await get('/');
+
+    checks.push({
+      attackId: 'security_headers',
+      expected: 'nosniff 및 CSP 응답 헤더 존재',
+      observed: 'HTTP ' + home.status +
+        '; nosniff=' +
+        (home.headers.get('x-content-type-options') === 'nosniff') +
+        '; CSP=' +
+        Boolean(home.headers.get('content-security-policy'))
+    });
+
+    const identity = await get('/aleph.json');
+    let step = null;
+
+    if (identity.ok) {
+      try {
+        step = (await identity.json()).step;
+      } catch {}
+    }
+
+    checks.push({
+      attackId: 'deployment_identity',
+      expected: '배포 식별 정보 step 3',
+      observed: `HTTP ${identity.status}; step=${step}`
+    });
+
+    return checks;
+  }
+
   if (config.step === 2) {
     const checks = [];
     const get = path => fetch(new URL(path, app), { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store' });

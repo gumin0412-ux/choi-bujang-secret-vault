@@ -1,31 +1,108 @@
 <!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BYTE BACK | 자료실</title>
-  <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    body { margin: 0; min-height: 100vh; background: #101a28; color: #ecf4ff; }
-    main { max-width: 760px; margin: 0 auto; padding: 44px 22px 64px; }
-    .eyebrow { color: #8ad8df; font-size: 14px; font-weight: 700; letter-spacing: .08em; }
-    h1 { margin: 16px 0; font-size: clamp(30px, 7vw, 48px); line-height: 1.2; }
-    p { font-size: 17px; line-height: 1.7; color: #bfd0e5; }
-    .notice { margin: 26px 0; padding: 18px; border: 1px solid #d07384; border-radius: 14px; color: #ffe3e8; background: #612a3544; }
-    ul { list-style: none; display: grid; gap: 12px; padding: 0; }
-    li { border: 1px solid #51667c; border-radius: 14px; padding: 17px 19px; background: #1a2a3d; }
-    strong { display: block; font-size: 18px; margin-bottom: 5px; }
-    li span { color: #bfd0e5; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BYTE BACK | 자료실</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 0;
+  background: #101a28;
+  color: #ecf4ff;
+}
+main {
+  max-width: 760px;
+  margin: auto;
+  padding: 44px 22px;
+}
+h1 { font-size: 42px; }
+.eyebrow { color: #8ad8df; font-weight: bold; }
+.panel {
+  padding: 24px;
+  border: 1px solid #51667c;
+  border-radius: 14px;
+  background: #1a2a3d;
+  margin-bottom: 20px;
+}
+input, button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  margin: 7px 0;
+  border-radius: 8px;
+  border: 1px solid #51667c;
+}
+button {
+  background: #178c91;
+  color: white;
+  cursor: pointer;
+  font-weight: bold;
+}
+li {
+  list-style: none;
+  padding: 18px;
+  margin-bottom: 12px;
+  border: 1px solid #51667c;
+  border-radius: 12px;
+  background: #1a2a3d;
+}
+ul { padding: 0; }
+strong { display: block; }
+#message { color: #ffb4b4; }
+[hidden] { display: none !important; }
+</style>
 </head>
 <body>
-  <main>
-    <div class="eyebrow">BYTE BACK · 2단계 자료 이전</div>
-    <h1>자료실</h1>
-    <p>가상 자료는 데이터베이스에서 서버 API를 통해 읽습니다.</p>
-    <div class="notice">정적 파일에서 자료를 제거했습니다. 아직 서버 API는 로그인 없이 접근할 수 있으며 실제 개인정보는 사용하지 않습니다.</div>
-    <ul id="notes" aria-live="polite"><li>가상 자료를 불러오는 중입니다.</li></ul>
-  </main>
-  <script type="module" src="/notes.js"></script>
+<main>
+  <p class="eyebrow">BYTE BACK - STAGE 3</p>
+  <h1>자료실</h1>
+
+  <section id="login-panel" class="panel">
+    <h2>로그인</h2>
+    <form id="login-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" type="password"
+        autocomplete="current-password" required>
+      <button type="submit">로그인</button>
+    </form>
+  </section>
+
+  <p id="message" role="status"></p>
+
+  <section id="vault" hidden>
+    <div class="panel">
+      <p id="current-user"></p>
+      <button id="logout">로그아웃</button>
+    </div>
+        <div class="panel">
+      <h2>메모 관리</h2>
+
+      <form id="note-form">
+        <label for="note-title">제목</label>
+        <input id="note-title" maxlength="200" required>
+
+        <label for="note-body">내용</label>
+        <textarea id="note-body" rows="5"
+          maxlength="10000"
+          style="width:100%;box-sizing:border-box"
+          required></textarea>
+
+        <button id="save-note" type="submit">메모 추가</button>
+        <button id="cancel-edit" type="button" hidden>수정 취소</button>
+      </form>
+    </div>
+
+    <h2>가상 메모</h2>
+    <ul id="notes"></ul>
+  </section>
+</main>
+<script src="/vendor/supabase.js"></script>
+<script type="module" src="/notes.js"></script>
 </body>
 </html>

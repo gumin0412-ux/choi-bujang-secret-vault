@@ -1,77 +1,78 @@
+﻿import { randomUUID } from 'node:crypto';
+import {
+  responseHeaders,
+  requireLogin,
+  isUUID,
+  validNote,
+  formatNote
+} from '../src/notes-api.mjs';
+
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+  responseHeaders(res);
 
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET');
-    return res.status(405).json({
-      error: 'Method not allowed'
-    });
-  }
+  const auth = await requireLogin(req, res);
+  if (!auth) return;
 
-  const url = (process.env.SUPABASE_URL || '').trim();
-  const key = (process.env.SUPABASE_SECRET_KEY || '').trim();
+  const { identity, database } = auth;
 
-  const urlOK = /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url);
-  const keyOK = /^sb_secret_[A-Za-z0-9_-]+$/.test(key);
-
-  if (!urlOK || !keyOK) {
-    console.error('SUPABASE_CONFIG_INVALID', {
-      urlOK, keyOK
-    });
-
-    return res.status(503).json({
-      error: '서버 환경변수를 확인해 주세요.'
-    });
-  }
-
-  try {
-    const endpoint = new URL('/rest/v1/notes', url);
-
-    endpoint.searchParams.set('select', 'title,content');
-    endpoint.searchParams.set('order', 'id.asc');
-
-    const response = await fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        apikey: key,
-        Accept: 'application/json'
-      },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(10000)
-    });
-
-    if (!response.ok) {
-      console.error('SUPABASE_HTTP_ERROR', {
-        status: response.status
+  if (req.method === 'GET') {
+    const { data, error } = await database
+      .from('notes')
+      .select('id,title,content')
+      .eq('owner_id', identity.userId)
+      .order('legacy_id', {
+        ascending: true,
+        nullsFirst: false
       });
 
+    if (error) {
       return res.status(502).json({
-        error: '자료를 불러올 수 없습니다.'
+        error: 'Unable to load notes'
       });
     }
 
-    const data = await response.json();
+    return res.status(200).json(data.map(formatNote));
+  }
 
-    if (!Array.isArray(data)) {
-      return res.status(502).json({
-        error: '자료 형식 오류'
+  if (req.method === 'POST') {
+    const input = req.body;
+
+    if (!validNote(input)) {
+      return res.status(400).json({
+        error: 'Invalid note'
       });
     }
 
-    return res.status(200).json({
-      sampleMarker: 'SAMPLE_NOTE_1',
-      notes: data.map(({ title, content }) => ({
-        title, content
-      }))
-    });
+    const id = input.id === undefined
+      ? randomUUID()
+      : input.id;
 
-  } catch {
-    console.error('SUPABASE_FETCH_FAILED');
+    if (!isUUID(id)) {
+      return res.status(400).json({
+        error: 'Invalid UUID'
+      });
+    }
 
-    return res.status(502).json({
-      error: '자료를 불러올 수 없습니다.'
-    });
+    const { error } = await database
+      .from('notes')
+      .insert({
+        id,
+        title: input.title.trim(),
+        content: input.body,
+        owner_id: identity.userId
+      });
+
+    if (error) {
+      return res.status(error.code === '23505' ? 409 : 502)
+        .json({ error: 'Unable to create note' });
+    }
+
+    return res.status(201).json({ id });
   }
+
+  res.setHeader('Allow', 'GET, POST');
+
+  return res.status(405).json({
+    error: 'Method not allowed'
+  });
 }
