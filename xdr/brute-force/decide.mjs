@@ -19,15 +19,19 @@ export function decide(alert) {
   const count = Number(alert?.data?.count ?? 0);
   const level = Number(alert?.rule?.level ?? 0);
 
-  const mitre = JSON.stringify(
-    alert?.rule?.mitre ?? []
+  const mitre = Array.isArray(alert?.rule?.mitre)
+    ? alert.rule.mitre
+    : [];
+
+  const tagged = mitre.some(
+    id => /^T1110(?:\.|$)/.test(String(id))
   );
 
   const failure = /실패|fail|invalid password/i
     .test(description);
 
   const multipleAccounts =
-    /여러 계정|서로 다른 계정|계정.*개|계정 이름을 바꿔/i
+    /여러 계정|서로 다른 계정|계정\s*\d+\s*개|계정 이름을 바꿔/i
       .test(description);
 
   const samePassword =
@@ -35,33 +39,56 @@ export function decide(alert) {
       .test(description);
 
   const repeated =
-    /반복|연속|이어졌|쌓였|동안|분 안|한 글자씩/i
+    /반복|연속|이어졌|쌓였|같은 간격|동안|분 안/i
       .test(description);
 
-  const spray = multipleAccounts && samePassword;
+  const noSuccess =
+    /성공은 없습니다|성공 기록 없음|no successful/i
+      .test(description);
+
+  const recovered =
+    /뒤에 성공|뒤 성공|그 뒤 성공/i
+      .test(description);
+
+  const sourcePresent =
+    typeof alert?.data?.srcip === 'string' &&
+    alert.data.srcip.length > 0;
+
+  const spray =
+    multipleAccounts && samePassword;
+
+  const correlated =
+    tagged && sourcePresent && failure;
 
   let confidence = 0.1;
   let reason = 'no_matching_pattern';
 
-  if (spray && level >= 10) {
+  if (
+    tagged && sourcePresent &&
+    spray && !recovered &&
+    level >= 10
+  ) {
     confidence = 0.95;
     reason = PATTERNS[1].name;
   } else if (
-    failure && repeated &&
-    level >= 10 && count >= 10
+    correlated && !recovered &&
+    level >= 10 && count >= 10 &&
+    (repeated || multipleAccounts || noSuccess)
   ) {
     confidence = 0.92;
     reason = PATTERNS[0].name;
   } else if (
-    failure && level >= 5 && count >= 3
+    correlated && !recovered &&
+    level >= 10 && count >= 10
   ) {
+    confidence = 0.80;
+    reason = PATTERNS[0].name;
+  } else if (tagged && failure) {
     confidence = 0.65;
     reason = PATTERNS[0].name;
-  } else if (
-    failure && mitre.includes('T1110')
-  ) {
-    confidence = 0.55;
-    reason = PATTERNS[0].name;
+  } else if (tagged && spray) {
+    confidence = 0.60;
+    reason = PATTERNS[1].name;
   }
 
   const action =
