@@ -13,7 +13,7 @@
                                         },
                                         {
                                             "key":  "Content-Security-Policy",
-                                            "value":  "default-src \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; connect-src \u0027self\u0027 https://pvwrkenpwproupdyeby.supabase.co; object-src \u0027none\u0027; base-uri \u0027self\u0027; frame-ancestors \u0027none\u0027"
+                                            "value":  "default-src \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; connect-src \u0027self\u0027 https://pvwrkennpwproupdyeby.supabase.co; object-src \u0027none\u0027; base-uri \u0027self\u0027; frame-ancestors \u0027none\u0027"
                                         }
                                     ]
                     }

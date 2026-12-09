@@ -6,8 +6,8 @@
     "judgeIssuer":  "https://aleph-judge-production.up.railway.app/defense/judge",
     "identityProvider":  {
                              "audience":  "authenticated",
-                             "issuer":  "https://pvwrkenpwproupdyeby.supabase.co/auth/v1",
-                             "jwksUrl":  "https://pvwrkenpwproupdyeby.supabase.co/auth/v1/.well-known/jwks.json"
+                             "issuer":  "https://pvwrkennpwproupdyeby.supabase.co/auth/v1",
+                             "jwksUrl":  "https://pvwrkennpwproupdyeby.supabase.co/auth/v1/.well-known/jwks.json"
                          },
     "allowedRoutes":  [
                           "GET /api/notes",
