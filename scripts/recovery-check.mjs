@@ -104,20 +104,28 @@ export async function checkRecovery(env = process.env) {
   ];
 }
 
-export async function recoveryAccessEvidence(env, includeDevices = false) {
+async function runLocalAccess(policyEnv, flags) {
   // Keep ephemeral sessions and local transport out of the process that sends deployment requests.
-  const policyEnv = { STAGE10_POLICY_BACKUP_DIR: backupDirectory(env) };
-  if (env.STAGE10_POLICY_BACKUP !== undefined) policyEnv.STAGE10_POLICY_BACKUP = env.STAGE10_POLICY_BACKUP;
   const file = fileURLToPath(new URL('./recovery-access-check.mjs', import.meta.url));
   try {
-    const args = includeDevices ? [file, '--device-evidence'] : [file];
-    const { stdout } = await promisify(execFile)(process.execPath, args,
+    const { stdout } = await promisify(execFile)(process.execPath, [file, ...flags],
       { env: { SystemRoot: process.env.SystemRoot, ...policyEnv },
         windowsHide: true, timeout: 30000, encoding: 'utf8' });
     return JSON.parse(stdout);
   } catch {
     throw new Error('복구 후 로컬 메모 API 재시험에 실패했습니다.');
   }
+}
+
+export function recoveryAccessEvidence(env, includeDevices = false) {
+  const policyEnv = { STAGE10_POLICY_BACKUP_DIR: backupDirectory(env) };
+  if (env.STAGE10_POLICY_BACKUP !== undefined) policyEnv.STAGE10_POLICY_BACKUP = env.STAGE10_POLICY_BACKUP;
+  return runLocalAccess(policyEnv, includeDevices ? ['--device-evidence'] : []);
+}
+
+export async function localAccessEvidence() {
+  const { fixtureEnv } = await import('../test/stage10-policy-fixture.mjs');
+  return runLocalAccess(fixtureEnv, ['--operations-evidence']);
 }
 
 export async function checkRecoveredAccess(env) {

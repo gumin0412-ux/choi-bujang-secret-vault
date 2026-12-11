@@ -5,7 +5,7 @@ import { fixtureRequests } from './fixture-7.mjs';
 
 const RESPONSE_KEYS = 'decision,reasonCode,requestId,ruleIds,schema';
 
-function validResponse(request, response, ruleIds) {
+export function validResponse(request, response, ruleIds) {
   return response && typeof response === 'object' && !Array.isArray(response)
     && Object.keys(response).sort().join(',') === RESPONSE_KEYS
     && response.schema === 'aleph.decision.v1'

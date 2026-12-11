@@ -22,7 +22,34 @@ const normalizedRepo = value => {
   return `https://github.com/${match[1].toLowerCase()}/${repo}`;
 };
 
-try {
+export function createSubmission({ config, commit, repoUrl, changedFiles, policyRules, attackAttempts, notes }) {
+  if (!Array.isArray(attackAttempts) || !attackAttempts.length || attackAttempts.length > 20) {
+    fail('직접 실행한 공격 점검 결과 1~20개가 필요합니다.');
+  }
+  for (const attempt of attackAttempts) {
+    if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)
+        || Object.keys(attempt).sort().join(',') !== 'attackId,expected,observed'
+        || typeof attempt.attackId !== 'string' || !/^[a-z0-9][a-z0-9_.-]{0,79}$/iu.test(attempt.attackId)
+        || typeof attempt.expected !== 'string' || !attempt.expected.trim() || attempt.expected.length > 300
+        || typeof attempt.observed !== 'string' || !attempt.observed.trim() || attempt.observed.length > 300) {
+      fail('공격 점검 결과에는 attackId·expected·observed만 넣어 주세요.');
+    }
+  }
+  if (new Set(attackAttempts.map(item => item.attackId)).size !== attackAttempts.length) {
+    fail('공격 점검 ID가 중복되었습니다.');
+  }
+  const bundle = {
+    schema: 'aleph.defense.submission.v2', step: config.step, commit, repoUrl,
+    changedFiles, policyRules,
+    attackAttempts, explanation: notes.explanation.trim(), blockedAt: notes.blockedAt ?? null,
+    identityProvider: config.identityProvider ?? null, allowedRoutes: config.allowedRoutes ?? [],
+    originalApiUrl: config.originalApiUrl ?? null, restoreRoute: config.restoreRoute ?? null,
+  };
+  if (secretPattern.test(JSON.stringify(bundle))) fail('제출 묶음에 비밀값 또는 연락처로 보이는 내용이 있습니다.');
+  return bundle;
+}
+
+async function bundle() {
   const dirty = git('status', '--porcelain', '--untracked-files=all');
   if (dirty) fail(`커밋되지 않은 파일이 있습니다. 먼저 확인해 주세요:\n${dirty}`);
   const commit = git('rev-parse', '--verify', 'HEAD');
@@ -71,35 +98,32 @@ try {
   const checkerUrl = pathToFileURL(join(root, 'src', 'attack-check.mjs'));
   const { runAttackChecks } = await import(checkerUrl.href);
   if (typeof runAttackChecks !== 'function') fail('src/attack-check.mjs가 runAttackChecks를 내보내야 합니다.');
-  const attackAttempts = await runAttackChecks(config);
-  if (!Array.isArray(attackAttempts) || !attackAttempts.length || attackAttempts.length > 20) {
-    fail('직접 실행한 공격 점검 결과 1~20개가 필요합니다.');
+  let report;
+  if (config.step === 12) {
+    const { recoveryBlocker } = await import('../src/operations-evidence.mjs');
+    if (notes.blockedAt !== recoveryBlocker) fail('미해결 복구 차단 지점을 bundle-notes.json에서 확인하세요.');
   }
-  for (const attempt of attackAttempts) {
-    if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)
-        || Object.keys(attempt).sort().join(',') !== 'attackId,expected,observed'
-        || typeof attempt.attackId !== 'string' || !/^[a-z0-9][a-z0-9_.-]{0,79}$/iu.test(attempt.attackId)
-        || typeof attempt.expected !== 'string' || !attempt.expected.trim() || attempt.expected.length > 300
-        || typeof attempt.observed !== 'string' || !attempt.observed.trim() || attempt.observed.length > 300) {
-      fail('공격 점검 결과에는 attackId·expected·observed만 넣어 주세요.');
+  const attackAttempts = await runAttackChecks(config, {
+    workingCopy: { base: commit, testedCommit: commit }, onEvidence(value) { report = value; }
+  });
+  const bundle = createSubmission({ config, commit, repoUrl, changedFiles, policyRules, attackAttempts, notes });
+  if (config.step === 12) {
+    if (git('rev-parse', 'HEAD') !== commit || git('status', '--porcelain', '--untracked-files=all')) {
+      fail('점검 도중 작업본이 변경되었습니다. 같은 커밋에서 다시 실행하세요.');
     }
+    const { writeEvidence } = await import('./operations-verify.mjs');
+    await writeEvidence(report, commit);
   }
-  if (new Set(attackAttempts.map(item => item.attackId)).size !== attackAttempts.length) {
-    fail('공격 점검 ID가 중복되었습니다.');
-  }
-  const bundle = {
-    schema: 'aleph.defense.submission.v2', step: config.step, commit, repoUrl,
-    changedFiles, policyRules,
-    attackAttempts, explanation: notes.explanation.trim(), blockedAt: notes.blockedAt ?? null,
-    identityProvider: config.identityProvider ?? null, allowedRoutes: config.allowedRoutes ?? [],
-    originalApiUrl: config.originalApiUrl ?? null, restoreRoute: config.restoreRoute ?? null,
-  };
-  if (secretPattern.test(JSON.stringify(bundle))) fail('제출 묶음에 비밀값 또는 연락처로 보이는 내용이 있습니다.');
   mkdirSync(join(root, 'artifacts'), { recursive: true });
   const output = join(root, 'artifacts', 'submission.json');
   writeFileSync(output, `${JSON.stringify(bundle, null, 2)}\n`, { encoding: 'utf8', flag: 'w' });
   process.stdout.write(`제출 묶음 JSON 생성: ${output}\n단계 ${bundle.step} · 커밋 ${commit.slice(0, 12)} · 바뀐 파일 ${changedFiles.length}개 · 규칙 ${policyRules.length}개 · 직접 점검 ${attackAttempts.length}개\n`);
-} catch (error) {
-  process.stderr.write(`제출 묶음 생성 중 첫 오류: ${error.message}\n`);
-  process.exitCode = 1;
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try { await bundle(); }
+  catch (error) {
+    process.stderr.write(`제출 묶음 생성 중 첫 오류: ${error.message}\n`);
+    process.exitCode = 1;
+  }
 }

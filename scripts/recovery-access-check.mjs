@@ -5,7 +5,7 @@ import { registrationPath, startVault } from '../test/fixtures/stage11-vault.mjs
 
 // This child process has an isolated database and local-only Supabase transport.
 // Authenticate synthetic sessions, then sign requests through the actual API handlers.
-async function checkAccess(vault) {
+async function checkAccess(vault, record) {
   const owner = await vault.user(), second = await vault.user();
   const device = await vault.enroll(owner), secondDevice = await vault.enroll(second);
   await vault.decide(device.id, 'approved');
@@ -18,9 +18,11 @@ async function checkAccess(vault) {
   const call = (...args) => vault.signed(owner, device, ...args);
   const item = '/api/notes/' + note.id;
   const repaired = await call('/api/notes/restore', 'POST', { id: note.id });
+  record?.('s10.local-restore', repaired.status);
   assert.equal(repaired.status, 200);
   assert.equal(repaired.data.result, 'restored');
   const own = await call(item);
+  record?.('s04.local-own', own.status);
   assert.equal(own.status, 200);
   assert.ok(own.data.id === note.id && digest(own.data.body) === digest(note.content));
   const list = await call('/api/notes');
@@ -37,8 +39,16 @@ async function checkAccess(vault) {
   const otherList = await otherCall('/api/notes');
   assert.ok(otherList.status === 200 && otherList.data.length === 1 && otherList.data[0].id === other.id);
   const denied = [];
-  for (const method of ['GET', 'PUT', 'DELETE']) denied.push((await otherCall(item, method, method === 'PUT' ? input : undefined)).status);
+  for (const method of ['GET', 'PUT', 'DELETE']) {
+    const result = await otherCall(item, method, method === 'PUT' ? input : undefined);
+    denied.push(result.status);
+    if (method === 'GET') record?.('s04.local-other', result.status);
+  }
   assert.deepEqual(denied, [404, 404, 404]);
+  if (record) {
+    const result = await otherCall('/api/notes/restore', 'POST', { id: note.id });
+    record('s10.local-other', result.status);
+  }
   const anonymous = await vault.call(item);
   assert.equal(anonymous.status, 401);
   const { rows } = await vault.db.query('select id, content from notes');
@@ -51,7 +61,7 @@ async function checkAccess(vault) {
   };
 }
 
-async function checkDevice(vault) {
+async function checkDevice(vault, record) {
   const session = await vault.user();
   const device = await vault.enroll(session);
   const path = '/api/notes';
@@ -60,7 +70,9 @@ async function checkDevice(vault) {
   for (const state of ['pending', 'approved', 'denied', 'revoked', 'expired']) {
     if (state !== 'pending') await vault.decide(device.id, state);
     const status = await signed(registrationPath);
-    observed.push(status.data.status + '=' + (await signed(path)).status);
+    const result = await signed(path);
+    observed.push(status.data.status + '=' + result.status);
+    if (state === 'approved' || state === 'revoked') record?.('s11.local-' + state, result.status);
   }
   await vault.decide(device.id, 'approved');
   observed.push('unsigned=' + (await vault.call(path, { session })).status);
@@ -78,12 +90,16 @@ async function checkDevice(vault) {
 }
 
 let vault;
+const records = [];
+const record = process.argv.includes('--operations-evidence') ? (caseId, status) => {
+  records.push({ caseId, status, checkedAt: new Date().toISOString() });
+} : undefined;
 try {
   vault = await startVault({ STAGE10_POLICY_BACKUP: process.env.STAGE10_POLICY_BACKUP,
     STAGE10_POLICY_BACKUP_DIR: process.env.STAGE10_POLICY_BACKUP_DIR });
-  const checks = [await checkAccess(vault)];
-  if (process.argv.includes('--device-evidence')) checks.push(await checkDevice(vault));
-  console.log(JSON.stringify(checks));
+  const checks = [await checkAccess(vault, record)];
+  if (record || process.argv.includes('--device-evidence')) checks.push(await checkDevice(vault, record));
+  console.log(JSON.stringify(record ? records : checks));
 } catch {
   console.error('로컬 복구 후 계정별 API 요청 점검에 실패했습니다.');
   process.exitCode = 1;

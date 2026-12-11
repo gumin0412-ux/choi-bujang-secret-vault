@@ -1,4 +1,5 @@
 import { createDeviceKey, signDeviceRequest } from './device-proof.js';
+import { renderOperations } from './operations.js';
 
 const config = await fetch('/auth-config.json').then(r => r.json());
 
@@ -41,6 +42,9 @@ let device = null;
 let status = 'signedOut';
 let checking = false;
 let refreshTimer, expiryTimer;
+let operationsOpen = false;
+let operationsRequest = 0;
+const operationsPath = '/api/instructor/operations';
 const registrationPath = '/api/device/registration';
 const statusText = {
   signedOut: '로그인 후 기기 승인을 요청하세요.',
@@ -59,14 +63,16 @@ const disconnected = () => navigator.onLine === false || document.hidden;
 
 function setStatus(next) {
   status = next;
+  if (next !== 'approved' && operationsOpen) closeOperations();
   $('#device-status').textContent = statusText[next];
-  $('#registration-id').hidden = !device?.id || !activeSession || disconnected();
+  $('#current-user').textContent = activeSession && !disconnected() && !operationsOpen ? activeSession.user.email : '';
+  $('#registration-id').hidden = !device?.id || !activeSession || disconnected() || operationsOpen;
   $('#registration-id').textContent = $('#registration-id').hidden ? '' : '요청 번호 ' + device.id;
   const button = $('#request-device');
   button.disabled = checking || !activeSession || disconnected();
   button.textContent = terminal.has(next) ? '새 기기 승인 요청' : device?.id ? '승인 상태 확인' : '기기 승인 요청';
-  vault.hidden = next !== 'approved';
-  if (vault.hidden) {
+  vault.hidden = next !== 'approved' || operationsOpen;
+  if (next !== 'approved') {
     revision++;
     notes.replaceChildren();
     resetForm();
@@ -94,16 +100,19 @@ async function send(path, method, body, signed) {
     }) : {};
     if (!stillCurrent()) throw new Error();
     response = await fetch(path, {
-      method, body: raw, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000),
+      method, body: raw, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(path === operationsPath ? 20000 : 8000),
       headers: { Authorization: `Bearer ${sessionAtRequest.access_token}`, 'Content-Type': 'application/json', ...proof }
     });
-    data = await response.json();
+    data = method === 'HEAD' ? null : await response.json();
   } catch {
     if (stillCurrent()) lock('unavailable');
     throw new Error('접속 상태를 확인해 주세요.');
   }
   if (!stillCurrent()) throw new Error('접속 상태가 변경되었습니다.');
   if (!response.ok) {
+    if (path === operationsPath && response.status === 403 && data?.error === 'Instructor role required') {
+      throw new Error('강사 권한이 필요합니다.');
+    }
     if ([401, 403, 404].includes(response.status) || response.status >= 500) {
       lock(terminal.has(data?.status) || data?.status === 'pending' ? data.status : 'unavailable');
     }
@@ -125,6 +134,7 @@ function resetForm() {
 }
 
 async function loadNotes() {
+  if (operationsOpen) return;
   const current = ++revision;
 
   const data = await api('/api/notes');
@@ -213,6 +223,7 @@ async function checkDevice(enroll = false) {
     expiryTimer = window.setTimeout(() => lock('expired'), Math.min(remaining, 2147483647));
     setStatus('approved');
     if (!wasApproved) await loadNotes();
+    else if (operationsOpen) await api(operationsPath, 'HEAD');
     if (generation === current) refreshTimer = window.setTimeout(checkDevice, 10000);
   } catch {
     if (generation === current) lock('unavailable');
@@ -230,12 +241,64 @@ function render(session) {
   lock(navigator.onLine === false ? 'offline' : !session ? 'signedOut' : device?.id ? 'checking' : 'unregistered');
   loginPanel.hidden = Boolean(session);
   $('#session-panel').hidden = !session;
-  $('#current-user').textContent = session && !disconnected() ? session.user.email : '';
   message.textContent = '';
   if (device?.id) void checkDevice();
 }
 
 $('#request-device').onclick = () => checkDevice(true);
+
+function closeOperations() {
+  operationsOpen = false;
+  operationsRequest++;
+  $('#ops-content').replaceChildren();
+  $('#ops-status').textContent = '';
+  $('#operations').hidden = true;
+  $('#app-guide').hidden = false;
+  $('#page-title').textContent = '자료실';
+}
+
+async function refreshOperations() {
+  if (!operationsOpen || status !== 'approved') return;
+  const current = ++operationsRequest;
+  $('#ops-content').replaceChildren();
+  $('#ops-status').textContent = '서버에서 증거를 확인하고 있습니다.';
+  $('#refresh-operations').disabled = true;
+  try {
+    const report = await api(operationsPath);
+    if (current !== operationsRequest) return;
+    renderOperations($('#ops-content'), report);
+    $('#ops-status').textContent = '';
+  } catch (error) {
+    if (current === operationsRequest) {
+      $('#ops-content').replaceChildren();
+      $('#ops-status').textContent = error.message === '강사 권한이 필요합니다.' ? error.message : '운영 현황을 확인할 수 없습니다.';
+    }
+  } finally {
+    if (current === operationsRequest) $('#refresh-operations').disabled = false;
+  }
+}
+
+$('#open-operations').onclick = async () => {
+  if (status !== 'approved' || disconnected()) return;
+  operationsOpen = true;
+  revision++;
+  notes.replaceChildren();
+  resetForm();
+  message.textContent = '';
+  $('#page-title').textContent = '탈환 작전실';
+  $('#app-guide').hidden = true;
+  $('#operations').hidden = false;
+  setStatus(status);
+  await refreshOperations();
+};
+$('#refresh-operations').onclick = refreshOperations;
+$('#back-to-vault').onclick = async () => {
+  closeOperations();
+  setStatus(status);
+  if (status === 'approved') {
+    try { await loadNotes(); } catch { message.textContent = '자료실 접속 상태를 확인해 주세요.'; }
+  }
+};
 
 $('#login-form').addEventListener('submit', async event => {
   event.preventDefault();

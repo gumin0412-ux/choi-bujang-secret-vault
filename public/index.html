@@ -53,6 +53,22 @@ li {
 ul { padding: 0; }
 strong { display: block; }
 #message { color: #ffb4b4; }
+main:has(#operations:not([hidden])) { max-width: 1180px; }
+.ops-toolbar { display: flex; flex-wrap: wrap; gap: 10px; }
+.ops-toolbar button { width: auto; }
+.ops-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.ops-grid article { background: #1a2a3d; border: 1px solid #51667c; border-radius: 12px; padding: 16px; }
+.ops-grid h3 { font-size: 1rem; color: #a8dfe2; margin: 0 0 8px; }
+.ops-grid p { margin: 5px 0; overflow-wrap: anywhere; }
+.ops-scroll { overflow-x: auto; border: 1px solid #51667c; border-radius: 8px; }
+#operations table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+#operations th, #operations td { text-align: left; padding: 10px; vertical-align: top; border-bottom: 1px solid #405369; }
+#operations th { background: #20354a; white-space: nowrap; }
+#operations td { min-width: 4em; }
+#operations td:nth-child(3) { min-width: 13em; }
+#operations td:nth-child(n+8) { font: .85rem ui-monospace, monospace; overflow-wrap: anywhere; min-width: 9em; }
+#operations select { margin: 0 0 12px 8px; padding: 6px; }
+#operations tr[data-status="fail"] td:nth-child(6) { color: #ffb4b4; }
 [hidden] { display: none !important; }
 </style>
 <link rel="manifest" href="/manifest.webmanifest">
@@ -62,7 +78,7 @@ strong { display: block; }
 <body>
 <main>
   <p class="eyebrow">BYTE BACK</p>
-  <h1>자료실</h1>
+  <h1 id="page-title">자료실</h1>
 
   <section id="app-guide" class="panel">
     <h2>BYTE BACK 접속 앱</h2>
@@ -91,6 +107,7 @@ strong { display: block; }
   <p id="message" role="status"></p>
 
   <section id="vault" hidden>
+    <button type="button" id="open-operations">탈환 작전실 열기 (강사)</button>
     <div class="panel">
       <h2>메모 관리</h2>
 
@@ -111,6 +128,14 @@ strong { display: block; }
 
     <h2>가상 메모</h2>
     <ul id="notes"></ul>
+  </section>
+  <section id="operations" aria-labelledby="page-title" hidden>
+    <div class="ops-toolbar">
+      <button type="button" id="back-to-vault">자료실로 돌아가기</button>
+      <button type="button" id="refresh-operations">다시 확인</button>
+    </div>
+    <p id="ops-status" role="status"></p>
+    <div id="ops-content"></div>
   </section>
 </main>
 <script src="/vendor/supabase.js"></script>

@@ -14,6 +14,7 @@ import announcements from '../../api/announcements.js';
 import announcement from '../../api/announcements/[id].js';
 import instructor from '../../api/instructor/announcements.js';
 import instructorItem from '../../api/instructor/announcements/[id].js';
+import operations from '../../api/instructor/operations.js';
 import { createRestoreHandler } from '../../api/notes/restore.js';
 import { sha256 } from '../../scripts/recovery-policy.mjs';
 
@@ -22,7 +23,7 @@ const root = new URL('../../', import.meta.url);
 const config = JSON.parse(await readFile(new URL('aleph.config.json', root), 'utf8'));
 const issuer = config.identityProvider.issuer;
 const allowedColumns = new Set(['id', 'owner_id', 'identity_scope', 'public_key', 'legacy_id',
-  'content', 'title', 'body', 'audience', 'created_at', 'updated_at']);
+  'content', 'title', 'body', 'audience', 'status', 'created_at', 'updated_at']);
 
 // Implement only the PostgREST operations issued by these handlers. Preserve
 // their filters and column grants when executing as the simulated service role.
@@ -45,6 +46,13 @@ async function restTable(tx, table, url, init) {
   }
   const where = filter.length ? ' where ' + filter.join(' and ') : '';
   const method = init.method ?? 'GET';
+  if (method === 'HEAD') {
+    assert.equal(table, 'stage11_devices');
+    assert.equal(selected, 'id');
+    assert.match(new Headers(init.headers).get('prefer'), /count=exact/u);
+    const { rows } = await tx.query('select count(*)::int as n from ' + table + where, args);
+    return new Response(null, { headers: { 'content-range': '*/' + rows[0].n } });
+  }
   let sql;
   if (method === 'GET') {
     sql = 'select ' + selected + ' from ' + table + where;
@@ -71,7 +79,7 @@ async function restTable(tx, table, url, init) {
   return Response.json(rows);
 }
 
-export async function startVault(policyEnv) {
+export async function startVault(policyEnv, operationsHandler = operations) {
   const db = new PGlite();
   await db.exec(`
     create role anon;
@@ -129,7 +137,7 @@ export async function startVault(policyEnv) {
   const restore = createRestoreHandler(undefined, recoveryEnv);
   const byPath = new Map([[registrationPath, registration], ['/api/notes', notes],
     ['/api/notes/restore', restore], ['/api/announcements', announcements],
-    ['/api/instructor/announcements', instructor]]);
+    ['/api/instructor/announcements', instructor], ['/api/instructor/operations', operationsHandler]]);
   async function call(path, { method = 'GET', headers = {}, body, session } = {}) {
     const pathname = path.split('?', 1)[0];
     const parent = pathname.slice(0, pathname.lastIndexOf('/'));
@@ -143,7 +151,7 @@ export async function startVault(policyEnv) {
     Object.assign(req, { method, url: path, headers: Object.fromEntries(received),
       query: Object.fromEntries(new URL(path, 'http://fixture.invalid').searchParams) });
     const res = { headers: new Headers(), setHeader(k, v) { this.headers.set(k, v); },
-      status(code) { this.code = code; return this; }, json(data) { this.data = data; return this; } };
+      status(code) { this.code = code; return this; }, json(data) { this.data = data; return this; }, end() { return this; } };
     await handler(req, res);
     assert.ok(res.code);
     assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -182,6 +190,7 @@ export async function startVault(policyEnv) {
     await db.query("update public.stage11_devices set status=$2, expires_at=clock_timestamp()+interval '1 hour' where id=$1", [id, status]);
   }
   return { db, controls, call, user, judge, enroll, proof, signed, decide,
+    setRole(session, role) { roles.set(session.user.id, role); },
     backup(note) {
       const bytes = Buffer.from(JSON.stringify(note));
       recoveryEnv.STAGE10_BACKUP_BASE64 = bytes.toString('base64');

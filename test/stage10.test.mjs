@@ -215,7 +215,7 @@ test('post-recovery checks record an unexpected success and a pending request, t
     if (url.pathname === '/api/notes') return new Response(null, { status: 200 });
     throw new Error('offline fixture');
   });
-  const checks = await runAttackChecks({ ...config, publicAppUrl: 'https://practice.invalid' }, {
+  const checks = await runAttackChecks({ ...config, step: 10, publicAppUrl: 'https://practice.invalid' }, {
     recoveryEnv: { ...fixtureEnv, STAGE10_BACKUP_BASE64: bytes.toString('base64'), STAGE10_BACKUP_SHA256: digest(bytes) },
     httpTarget: '로컬 모의 HTTP', onFailure: id => failures.push(id)
   });

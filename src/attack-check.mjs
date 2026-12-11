@@ -107,7 +107,7 @@ async function deploymentChecks(config, app, target, onFailure) {
       onFailure('stage5_direct_read');
       checks.push({ attackId: 'stage5_direct_read', expected, observed: target + ' 미실행 (원본 주소·공개 설정 확인 필요)' });
     }
-    if (config.step === 11) {
+    if (config.step >= 11) {
       await probe('stage11_anonymous_status', '비로그인 기기 상태 조회 HTTP 401', '/api/device/registration', [401]);
       checks.push({ attackId: 'stage11_live_approval', expected: '운영 승인 기기의 서명 요청 허용 및 회수 후 거부',
         observed: target + ' 미실행 (관리자 승인과 해당 탭의 임시 키가 필요한 수동 시험)' });
@@ -116,9 +116,44 @@ async function deploymentChecks(config, app, target, onFailure) {
   return checks;
 }
 
-// Never return tokens, private keys, real names, or note bodies.
-export async function runAttackChecks(config, { recoveryEnv = process.env, httpTarget = '실제 배포', onFailure = () => {} } = {}) {
-  if (!Number.isInteger(config.step) || config.step < 1 || config.step > 11) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+// Keep every student row in the private report. Only bounded summaries enter submission.v2.
+export function stage12Attempts(report) {
+  const attempts = [];
+  for (let stage = 1; stage <= 12; stage++) {
+    let part = 0, entry;
+    for (const row of report.rows.filter(item => item.stage === stage)) {
+      const name = row.caseId.split('.')[1];
+      const expected = name + '(' + row.category + ') ' + row.expectedResult;
+      const observed = name + '[' + row.evidenceSource + '] ' + row.executionStatus + (row.actualResult ? ' ' + row.actualResult : '');
+      if (!entry || entry.expected.length + expected.length + 3 > 300 || entry.observed.length + observed.length + 3 > 300) {
+        entry = { attackId: 'vault_stage_' + stage + '_' + (++part), expected: '', observed: '' };
+        attempts.push(entry);
+      }
+      entry.expected += (entry.expected ? ' | ' : '') + expected;
+      entry.observed += (entry.observed ? ' | ' : '') + observed;
+    }
+  }
+  attempts.push({ attackId: 'vault_catalog_status', expected: '공식 최종 시험 ' + report.official.total + '건',
+    observed: '공식 목록 미제공 · 실행 ' + report.official.executed + '건' });
+  return attempts;
+}
+
+export async function runAttackChecks(config, options = {}) {
+  if (config.step !== 12) return runVaultRegressionChecks(config, options);
+  const { collectEvidence } = await import('./operations-evidence.mjs');
+  const { localAccessEvidence } = await import('../scripts/recovery-check.mjs');
+  const report = await collectEvidence({ targetConfig: config, recoveryEnv: options.recoveryEnv, workingCopy: options.workingCopy,
+    requireBackup: true, localAccess: localAccessEvidence });
+  for (const row of report.rows) {
+    if (row.executionStatus === 'fail') options.onFailure?.(row.caseId);
+  }
+  options.onEvidence?.(report);
+  return stage12Attempts(report);
+}
+
+// Historical submission checks and the mandatory post-restore regression procedure.
+export async function runVaultRegressionChecks(config, { recoveryEnv = process.env, httpTarget = '실제 배포', onFailure = () => {} } = {}) {
+  if (!Number.isInteger(config.step) || config.step < 1 || config.step > 12) throw new Error('지원하지 않는 점검 단계입니다.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -139,7 +174,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
       checks.push({ attackId: 'stage10_policy_backup', expected: '복구 전 원본 7fcbd68의 정책 12개와 저장된 manifest·시험 메모 SHA-256 일치',
         observed: `복구 전 로컬에서 서버용 백업 확인. 원본 ${policy.revision.slice(0, 7)}, ${policy.files}개 정책 및 메모 백업 일치` });
       checks.push(...await checkRecovery(recoveryEnv));
-      const access = await recoveryAccessEvidence(recoveryEnv, config.step === 11);
+      const access = await recoveryAccessEvidence(recoveryEnv, config.step >= 11);
       for (const check of access) {
         if (check.observed.includes('불일치')) onFailure(check.attackId);
         checks.push(check);
@@ -173,14 +208,14 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
             Array.isArray(result.ruleIds) && result.ruleIds.includes('device_registered');
         }
         if (!valid) onFailure(name);
-        if (config.step === 11) stage6Results.push(name + '=' + decisions.join('/') + (valid ? '' : ' FAIL'));
+        if (config.step >= 11) stage6Results.push(name + '=' + decisions.join('/') + (valid ? '' : ' FAIL'));
         else checks.push({
           attackId: name,
           expected: 'Local synthetic decision: ' + expected + (inputs.length > 1 ? ' (string, null, number)' : ''),
           observed: 'Local synthetic check ' + (valid ? 'PASS' : 'FAIL') + ', decision=' + decisions.join('/')
         });
       }
-      if (config.step === 11) checks.push({
+      if (config.step >= 11) checks.push({
         attackId: 'stage6_device_decisions', expected: 'Local synthetic: registered allow, unregistered/missing/string/null/number deny',
         observed: 'Local synthetic: ' + stage6Results.join(', ')
       });

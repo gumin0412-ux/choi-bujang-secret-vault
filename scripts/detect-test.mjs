@@ -13,26 +13,30 @@ function reads(count, { intervalSeconds = 2, owner = subject, start = START } = 
 }
 
 const cases = [
-  { name: '정상 조회 30건', events: reads(30), expected: { action: 'observe' } },
-  { name: '10분 안에 120건', events: reads(120), expected: { action: 'observe' } },
-  { name: '10분 안에 121건', events: reads(121), expected: {
+  { id: 'reads30', name: '정상 조회 30건', events: reads(30), expected: { action: 'observe' } },
+  { id: 'reads120', name: '10분 안에 120건', events: reads(120), expected: { action: 'observe' } },
+  { id: 'reads121', name: '10분 안에 121건', events: reads(121), expected: {
     action: 'propose_revocation', reasonCode: 'burst_read', subject } },
-  { name: '폭주 조회 200건', events: reads(200), expected: {
+  { id: 'reads200', name: '폭주 조회 200건', events: reads(200), expected: {
     action: 'propose_revocation', reasonCode: 'burst_read', subject } },
-  { name: '서로 다른 사용자 각 100건', events: [...reads(100),
+  { id: 'separate', name: '서로 다른 사용자 각 100건', events: [...reads(100),
     ...reads(100, { owner: 'other_fixture' })].sort((a, b) => a.at.localeCompare(b.at)),
   expected: { action: 'observe' } },
-  { name: '10분 밖으로 흩어진 조회 200건', events: reads(200,
+  { id: 'slow', name: '10분 밖으로 흩어진 조회 200건', events: reads(200,
     { intervalSeconds: 7 }), expected: { action: 'observe' } },
 ];
 
 // This is a practice contract, not a live engine assertion or judge score.
-export async function checkDetection(detect) {
+export const detectionProcedures = cases.map(({ id, name, expected }) => ({ id, name, action: expected.action }));
+
+export async function checkDetection(detect, onResult) {
   if (typeof detect !== 'function') throw new TypeError('src/detect.mjs에서 detect 함수를 내보내야 합니다.');
   const results = [];
   for (const item of cases) {
     const actual = await detect(item.events);
     const passed = isDeepStrictEqual(actual, item.expected);
+    if (onResult) onResult({ id: item.id, passed, eventCount: item.events.length,
+      action: ['observe', 'propose_revocation'].includes(actual?.action) ? actual.action : null });
     results.push({ name: item.name, passed: Boolean(passed) });
   }
   return results;

@@ -3,12 +3,19 @@ import { before, after, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { registrationPath, startVault } from './fixtures/stage11-vault.mjs';
+import { createOperationsHandler } from '../api/instructor/operations.js';
+import { collectEvidence } from '../src/operations-evidence.mjs';
+import { fixtureEnv } from './stage10-policy-fixture.mjs';
 
 let server;
-before(async () => { server = await startVault(); });
+before(async () => {
+  const operations = createOperationsHandler(({ database }) => collectEvidence({ database, recoveryEnv: fixtureEnv,
+    fetcher: async () => { throw new Error('offline fixture'); } }));
+  server = await startVault(fixtureEnv, operations);
+});
 after(async () => { await server?.close(); });
 
-async function browserFixture(t) {
+async function browserFixture(t, role = 'student') {
   const elements = new Map();
   const events = new Map();
   const requests = [];
@@ -16,7 +23,7 @@ async function browserFixture(t) {
   const navigator = { onLine: true };
   const timers = new Map();
   const controls = {};
-  const session = await server.user();
+  const session = await server.user(role);
   await server.db.query('insert into notes(id,owner_id,title,content) values($1,$2,$3,$4)',
     [randomUUID(), session.user.id, 'Fixture title', 'Fixture body']);
 
@@ -27,7 +34,7 @@ async function browserFixture(t) {
   function element(id) {
     if (!elements.has(id)) {
       elements.set(id, {
-        hidden: ['#vault', '#session-panel', '#registration-id'].includes(id),
+        hidden: ['#vault', '#session-panel', '#registration-id', '#operations'].includes(id),
         children: [],
         textContent: '',
         value: '',
@@ -38,6 +45,7 @@ async function browserFixture(t) {
         replaceChildren(...items) {
           this.children = items;
         },
+        setAttribute(name, value) { this[name] = value; },
         reset() {
           element('#note-title').value = '';
           element('#note-body').value = '';
@@ -100,7 +108,7 @@ async function browserFixture(t) {
     const result = await server.call(path, options);
     if (path === registrationPath && options.method === 'POST') registrationId = result.data.id;
     if (controls.afterResponse) await controls.afterResponse(path, options);
-    return Response.json(result.data, { status: result.status });
+    return options.method === 'HEAD' ? new Response(null, { status: result.status }) : Response.json(result.data, { status: result.status });
   };
 
   const document = { hidden: false, querySelector: element, createElement: () => element(randomUUID()),
@@ -120,6 +128,7 @@ async function browserFixture(t) {
     login() { authCallback('SIGNED_IN', session); },
     click() { return element('#request-device').onclick(); },
     decide(state) { return server.decide(registrationId, state); },
+    setRole(role) { server.setRole(session, role); },
     async approve() {
       this.login();
       await this.click();
@@ -165,6 +174,61 @@ test('persistent session disabled', async t => {
   assert.ok(app.removed.includes('sb-fixture-auth-token'));
   assert.equal(app.requests.length, 0);
   assert.equal(app.element('#vault').hidden, true);
+});
+
+test('Stage 12 displays signed instructor evidence and clears all operational rows on disconnect', async t => {
+  const app = await browserFixture(t, 'instructor');
+  await app.approve();
+  await app.element('#open-operations').onclick();
+  assert.equal(app.element('#operations').hidden, false);
+  assert.equal(app.element('#vault').hidden, true);
+  assert.equal(app.element('#app-guide').hidden, true);
+  assert.equal(app.element('#notes').children.length, 0);
+  assert.equal(app.element('#registration-id').textContent, '');
+  const content = app.element('#ops-content');
+  assert.equal(content.children[0].textContent, '운영 현황');
+  const table = content.children.at(-1).children[0];
+  const rows = table.children[1].children;
+  assert.ok(rows.length > 20);
+  assert.equal(rows[0].children.length, 10);
+  assert.ok(rows.some(tr => tr.children[0].textContent.includes('s11.revoked')));
+  assert.deepEqual(app.requests.at(-1), { path: '/api/instructor/operations', method: 'GET', cache: 'no-store', signed: true });
+  const started = Promise.withResolvers(), delayed = Promise.withResolvers();
+  app.controls.afterResponse = path => {
+    if (path === '/api/instructor/operations') { started.resolve(); return delayed.promise; }
+  };
+  const refresh = app.element('#refresh-operations').onclick();
+  await started.promise;
+  app.navigator.onLine = false;
+  app.events.get('offline')();
+  delayed.resolve();
+  await refresh;
+  assert.equal(app.element('#operations').hidden, true);
+  assert.equal(content.children.length, 0);
+});
+
+test('Stage 12 role refusal exposes no records and an approved student can return to the vault', async t => {
+  const app = await browserFixture(t);
+  await app.approve();
+  await app.element('#open-operations').onclick();
+  assert.equal(app.element('#ops-status').textContent, '강사 권한이 필요합니다.');
+  assert.equal(app.element('#ops-content').children.length, 0);
+  await app.element('#back-to-vault').onclick();
+  assert.equal(app.element('#operations').hidden, true);
+  assert.equal(app.element('#notes').children.length, 1);
+});
+
+test('an open operations view rechecks the instructor role and removes the table after demotion', async t => {
+  const app = await browserFixture(t, 'instructor');
+  await app.approve();
+  await app.element('#open-operations').onclick();
+  await app.poll();
+  assert.ok(app.element('#ops-content').children.length > 0);
+  assert.equal(app.requests.at(-1).method, 'HEAD');
+  app.setRole('student');
+  await app.poll();
+  assert.equal(app.element('#ops-content').children.length, 0);
+  assert.equal(app.element('#operations').hidden, true);
 });
 
 test('existing online requests use no-store', async t => {
