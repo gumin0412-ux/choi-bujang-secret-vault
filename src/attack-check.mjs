@@ -41,7 +41,7 @@ async function stage8ResourceChecks(decide, normal, suspicious) {
 
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -220,7 +220,7 @@ export async function runAttackChecks(config) {
       }
     }
 
-    if (config.step === 9) {
+    if (config.step >= 9) {
       const { detect } = await import('./detect.mjs');
       const { checkDetection } = await import('../scripts/detect-test.mjs');
 
