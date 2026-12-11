@@ -1,4 +1,4 @@
-# BYTE BACK 방어전 — 6단계 저장점
+# BYTE BACK 방어전 — 7단계 저장점
 
 ## 2단계 당시 구현 기록
 - 1단계는 가상 자료가 공개되던 시작 상태입니다. 2단계는 정적 자료를 학습용 Supabase DB로 옮기는 단계입니다.
@@ -309,3 +309,27 @@ node xdr/web-injection/respond.mjs
 - 기존 HTTP 자기 점검 보존
 - 실제 운영 기기 접속 시험과 로컬 자기 점검은 구분한다.
 
+
+
+## 7단계 - 평소와 다른 접속은 다시 확인합니다
+
+- 기존 device_registered 규칙 유지
+- step_up_required 규칙 추가
+- 가상 접속 정보의 출처 구분
+- 누락된 접속 정보를 임의로 생성하지 않음
+- 복합 이상 접속 추가 인증 판정
+- 가상 재인증 이후 요청 재판정
+- fixture:7 PASS
+- decider:test PASS
+- test:r5 PASS
+- 로컬 빌드 PASS
+- 실제 운영 재로그인 연동: 미실행
+- 운영 엔진의 위조 헤더 차단 실측: 미실행
+- 운영 심판 판정: 미검증
+- test:package 기존 시작 틀 불일치: 별도 확인
+
+검증 명령:
+npm.cmd run fixture:7
+npm.cmd run decider:test
+npm.cmd run test:r5
+npm.cmd run bundle
