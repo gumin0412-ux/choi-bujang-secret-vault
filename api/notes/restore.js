@@ -3,10 +3,7 @@ import {
   responseHeaders
 } from '../../src/notes-api.mjs';
 
-import {
-  restoreNote,
-  verifiedNote
-} from '../../scripts/restore-note.mjs';
+import { prepareServerRecovery } from '../../scripts/restore-note.mjs';
 
 export function createRestoreHandler(
   login = requireLogin,
@@ -25,30 +22,9 @@ export function createRestoreHandler(
     const auth = await login(req, res);
     if (!auth) return;
 
-    const encoded = env.STAGE10_BACKUP_BASE64;
-    const hash = env.STAGE10_BACKUP_SHA256;
-
-    if (!encoded || !hash) {
-      return res.status(503).json({
-        error: 'Recovery unavailable'
-      });
-    }
-
-    let bytes;
-    let note;
-
-    try {
-      bytes = Buffer.from(encoded, 'base64');
-      note = verifiedNote(bytes, hash);
-    } catch {
-      return res.status(503).json({
-        error: 'Invalid server backup'
-      });
-    }
-
     const input = req.body;
 
-    if (!input ||
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.hasOwn(input, 'id') ||
         Object.keys(input).length !== 1 ||
         typeof input.id !== 'string') {
       return res.status(400).json({
@@ -56,22 +32,27 @@ export function createRestoreHandler(
       });
     }
 
-    if (note.owner_id !== auth.identity.userId ||
-        note.id !== input.id.toLowerCase()) {
+    let recovery;
+    try {
+      recovery = await prepareServerRecovery(env);
+    } catch {
+      return res.status(503).json({ error: 'Recovery unavailable' });
+    }
+
+    if (recovery.ownerId !== auth.identity.userId ||
+        recovery.id !== input.id.toLowerCase()) {
       return res.status(404).json({
         error: 'Note not found'
       });
     }
 
     try {
-      const result = await restoreNote(
-        bytes, hash, auth.database
-      );
+      const { result, created } = await recovery.restore(auth.database);
 
       return res.status(
-        result === 'restored' ? 201 : 200
+        created ? 201 : 200
       ).json({
-        id: note.id,
+        id: recovery.id,
         result
       });
     } catch {

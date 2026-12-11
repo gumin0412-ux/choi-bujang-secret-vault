@@ -10,7 +10,10 @@
     "decider:test": "node scripts/decider-test.mjs",
     "detect:test": "node scripts/detect-test.mjs",
     "recovery:restore": "node scripts/restore-note.mjs",
-    "recovery:test": "node --test test/stage10.test.mjs",
+    "postrecovery:restore": "npm run recovery:retest",
+    "recovery:verify": "node scripts/restore-note.mjs --verify",
+    "recovery:retest": "node scripts/recovery-retest.mjs",
+    "recovery:test": "node --test test/stage10.test.mjs test/stage10-http.test.mjs test/stage10-policy.test.mjs",
     "fixture:7": "node scripts/fixture-7.mjs",
     "xdr:run": "node scripts/xdr-run.mjs"
   },
