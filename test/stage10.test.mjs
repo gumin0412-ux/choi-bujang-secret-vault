@@ -1,49 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createClient } from '@supabase/supabase-js';
+import { digest, practiceDatabase, practiceNote as fixture } from '../scripts/recovery-check.mjs';
 import { restoreNote } from '../scripts/restore-note.mjs';
+import { runAttackChecks } from '../src/attack-check.mjs';
 
 const asBytes = value => Buffer.from(JSON.stringify(value));
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const fixture = () => ({
-  id: randomUUID(), owner_id: randomUUID(), title: '복원 연습', content: randomUUID() + '\n'
-});
-
-// Exercise the installed Supabase client with an in-memory notes table.
-function practiceDatabase(initialRows = [], { failFirstRead = false } = {}) {
-  const rows = new Map(initialRows.map(row => [row.id, row]));
-  const methods = [];
-  const fetch = async (input, init) => {
-    const url = new URL(input);
-    assert.equal(url.pathname, '/rest/v1/notes');
-    methods.push(init.method);
-    if (init.method === 'POST') {
-      assert.doesNotMatch(new Headers(init.headers).get('prefer') ?? '', /merge-duplicates/u);
-      const row = JSON.parse(init.body);
-      if (rows.has(row.id)) return Response.json({ code: '23505' }, { status: 409 });
-      rows.set(row.id, row);
-      return new Response(null, { status: 201 });
-    }
-    assert.equal(init.method, 'GET');
-    if (failFirstRead) {
-      failFirstRead = false;
-      return Response.json({ code: 'read_error' }, { status: 400 });
-    }
-    const filters = new URLSearchParams(url.searchParams);
-    filters.delete('select');
-    assert.ok(filters.has('id') && filters.has('owner_id'));
-    assert.ok(!filters.has('title') && !filters.has('content'));
-    const matches = [...rows.values()].filter(row => [...filters].every(([key, value]) =>
-      value === (row[key] === null ? 'is.null' : 'eq.' + row[key])));
-    return Response.json(matches);
-  };
-  const client = createClient('https://practice.invalid', 'unused', {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { fetch }
-  });
-  return { client, rows, methods };
-}
 
 test('restore one exported row with its original owner and metadata', async () => {
   const other = fixture();
@@ -139,4 +101,32 @@ test('conflicting backup body and content are rejected', async () => {
   );
 
   assert.deepEqual(db.methods, []);
+});
+
+test('Stage 10 submission runs recovery checks and fits the 20-entry limit', async t => {
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input);
+    assert.equal(url.origin, 'https://practice.invalid');
+    assert.equal(init.method ?? 'GET', 'GET');
+    if (/^\/api\/notes\/[a-f0-9-]{36}$/u.test(url.pathname)) {
+      assert.equal(new Headers(init.headers).has('authorization'), false);
+      return new Response(null, { status: 401 });
+    }
+    switch (url.pathname) {
+      case '/data.json': return new Response(null, { status: 404 });
+      case '/api/notes': return new Response(null, { status: 401 });
+      case '/aleph.json': return Response.json({ step: 10 });
+      case '/': return new Response(null);
+      default: throw new Error('Unexpected practice request');
+    }
+  });
+  const checks = await runAttackChecks({
+    step: 10, publicAppUrl: 'https://practice.invalid', sampleMarker: 'practice'
+  });
+  assert.ok(checks.length <= 20);
+  assert.equal(new Set(checks.map(check => check.attackId)).size, checks.length);
+  const observed = Object.fromEntries(checks.map(check => [check.attackId, check.observed]));
+  assert.match(observed.stage10_note_restore, /restored.+already_present/u);
+  assert.match(observed.stage10_restore_refusal, /DB 요청 0건.+충돌 거부/u);
+  assert.match(observed.stage10_anonymous_note, /HTTP 401$/u);
 });

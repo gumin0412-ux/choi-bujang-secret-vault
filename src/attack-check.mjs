@@ -253,11 +253,31 @@ export async function runAttackChecks(config) {
           throw new Error('Detection fixture failed: ' + ids[i]);
         }
 
+        if (config.step === 9) {
+          checks.push({
+            attackId: ids[i],
+            expected: 'Local fixture: ' + expected[i],
+            observed: 'Local exact response check: PASS'
+          });
+        }
+      }
+
+      if (config.step === 10) {
+        // Keep all six detection fixtures within the submission's 20-entry limit.
         checks.push({
-          attackId: ids[i],
-          expected: 'Local fixture: ' + expected[i],
-          observed: 'Local exact response check: PASS'
+          attackId: 'stage9_detection',
+          expected: '로컬 탐지 시험의 관찰·회수 제안 판정 일치',
+          observed: `로컬 가상 사건 ${results.length}건 모두 예상 응답과 일치`
         });
+        const { checkRecovery } = await import('../scripts/recovery-check.mjs');
+        checks.push(...await checkRecovery());
+        const item = await get('/api/notes/' + randomUUID());
+        checks.push({
+          attackId: 'stage10_anonymous_note',
+          expected: '비로그인 개별 메모 조회는 HTTP 401',
+          observed: `배포 자료실에서 임의 시험 ID로 비로그인 조회 HTTP ${item.status}`
+        });
+        await item.body?.cancel();
       }
     }
 
