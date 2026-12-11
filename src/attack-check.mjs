@@ -1,7 +1,7 @@
 // The student changes this check as each stage adds an attack to the same app.
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +13,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if ([3, 4, 5].includes(config.step)) {
+  if ([3, 4, 5, 6].includes(config.step)) {
     const checks = [];
 
     const get = path => fetch(new URL(path, app), {
@@ -77,6 +77,43 @@ export async function runAttackChecks(config) {
       expected: `배포 식별 정보 step ${config.step}`,
       observed: `HTTP ${identity.status}; step=${step}`
     });
+
+
+    if (config.step === 6) {
+      const { decide } = await import('./decider.mjs');
+
+      for (const [name, fields, expected] of [
+        ['registered_device', { deviceRegistered: true }, 'allow'],
+        ['unregistered_device', { deviceRegistered: false }, 'deny'],
+        ['missing_device_status', {}, 'deny'],
+        ['invalid_device_status', { deviceRegistered: 'true' }, 'deny']
+      ]) {
+        const result = await decide({
+          requestId: 'local-fixture-' + name,
+          ...fields
+        });
+
+        const valid =
+          result?.schema === 'aleph.decision.v1' &&
+          result.requestId === 'local-fixture-' + name &&
+          result.decision === expected &&
+          result.reasonCode === (
+            expected === 'allow'
+              ? 'approved'
+              : 'device_not_registered'
+          ) &&
+          Array.isArray(result.ruleIds) &&
+          result.ruleIds.includes('device_registered');
+
+        checks.push({
+          attackId: name,
+          expected: 'Local synthetic decision: ' + expected,
+          observed: 'Local synthetic check: ' +
+            (valid ? 'PASS' : 'FAIL') +
+            '; decision=' + result?.decision
+        });
+      }
+    }
 
     return checks;
   }
