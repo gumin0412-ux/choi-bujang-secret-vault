@@ -1,4 +1,4 @@
-# BYTE BACK 방어전 — 5단계 저장점
+# BYTE BACK 방어전 — 6단계 저장점
 
 ## 2단계 당시 구현 기록
 - 1단계는 가상 자료가 공개되던 시작 상태입니다. 2단계는 정적 자료를 학습용 Supabase DB로 옮기는 단계입니다.
@@ -247,4 +247,54 @@ npm.cmd run xdr:run -- web-injection
 node xdr/web-injection/respond.mjs
 
 자체 검증 결과는 운영 심판 판정과 구분한다.
+
+## 6단계 - 등록한 기기만 자료실에 들어옵니다
+
+### 구현 내용
+
+- 학생 판정기 요청 및 응답 계약 v1 유지
+- RULE_IDS에 device_registered 규칙 등록
+- 운영 엔진에서 확인한 deviceRegistered 값 사용
+- 등록 기기의 정상 요청 허용
+- 미등록 또는 등록 상태 누락 요청 거부
+- 거부 이유 코드: device_not_registered
+- 기존 로그인, 소유권 검사 및 XDR 코드 보존
+
+### 확인 순서
+
+1. node --check src/decider.mjs
+2. npm.cmd run decider:test
+3. 등록 기기의 정상 요청 통과 확인
+4. 미등록 기기의 가상 요청 거부 확인
+5. 등록 상태 누락 및 비정상 값 거부 확인
+6. npm.cmd run test:r5
+7. npm.cmd run bundle
+
+### 검증 범위
+
+- 로컬 가상 요청 검증과 운영 심판 판정을 구분한다.
+- 실제 운영 심판 검증은 별도로 수행한다.
+- 인증서, CA, 서명 키를 새로 생성하지 않는다.
+- test:package의 기존 시작 틀 API 목록 불일치는 별도 확인 대상으로 남긴다.
+
+### 6단계 자체 검증 결과 (2026-12-11)
+
+- JavaScript 문법 검사: PASS
+- device_registered 규칙 등록: PASS
+- 등록 기기 정상 요청: PASS
+- 미등록 기기 요청 거부: PASS
+- 등록 상태 누락 거부: PASS
+- null 등록 상태 거부: PASS
+- 문자열 등록 상태 거부: PASS
+- 숫자 등록 상태 거부: PASS
+- 추가 입력 검증: 6/6 PASS
+- decider:test: PASS
+- test:r5: 2/2 PASS
+- 로컬 빌드: PASS
+- aleph.config.json: step 6 확인
+- fixture:7: 7단계 구현 전 상태
+- test:package: 기존 시작 틀 API 목록 불일치
+- 실제 등록 기기 접속 검증: 미실행
+- 운영 심판 판정: 미검증
+- 최종 제출 묶음: 생성 전
 
