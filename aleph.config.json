@@ -1,21 +1,21 @@
 {
-  "step": 10,
-  "repoUrl": "https://github.com/gumin0412-ux/choi-bujang-secret-vault",
-  "publicAppUrl": "https://choi-bujang-secret-vault-lj43.vercel.app",
-  "sampleMarker": "SAMPLE_NOTE_1",
-  "judgeIssuer": "https://aleph-judge-production.up.railway.app/defense/judge",
-  "identityProvider": {
-    "audience": "authenticated",
-    "issuer": "https://pvwrkennpwproupdyeby.supabase.co/auth/v1",
-    "jwksUrl": "https://pvwrkennpwproupdyeby.supabase.co/auth/v1/.well-known/jwks.json"
-  },
-  "allowedRoutes": [
-    "GET /api/notes/:id",
-    "PUT /api/notes/:id",
-    "DELETE /api/notes/:id",
-    "GET /api/announcements",
-    "GET /api/announcements/:id"
-  ],
-  "originalApiUrl": "https://pvwrkennpwproupdyeby.supabase.co/rest/v1/notes",
-  "restoreRoute": null
+    "step":  10,
+    "repoUrl":  "https://github.com/gumin0412-ux/choi-bujang-secret-vault",
+    "publicAppUrl":  "https://choi-bujang-secret-vault-lj43.vercel.app",
+    "sampleMarker":  "SAMPLE_NOTE_1",
+    "judgeIssuer":  "https://aleph-judge-production.up.railway.app/defense/judge",
+    "identityProvider":  {
+                             "audience":  "authenticated",
+                             "issuer":  "https://pvwrkennpwproupdyeby.supabase.co/auth/v1",
+                             "jwksUrl":  "https://pvwrkennpwproupdyeby.supabase.co/auth/v1/.well-known/jwks.json"
+                         },
+    "allowedRoutes":  [
+                          "GET /api/notes/:id",
+                          "PUT /api/notes/:id",
+                          "DELETE /api/notes/:id",
+                          "GET /api/announcements",
+                          "GET /api/announcements/:id"
+                      ],
+    "originalApiUrl":  "https://pvwrkennpwproupdyeby.supabase.co/rest/v1/notes",
+    "restoreRoute":  "/api/notes/restore"
 }

@@ -12,7 +12,7 @@ const timestamp = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-
 // Only messages created here may be printed. Parser and database errors can contain row data.
 class RecoveryError extends Error {}
 
-function verifiedNote(bytes, savedSha256) {
+export function verifiedNote(bytes, savedSha256) {
   if (typeof savedSha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(savedSha256)) {
     throw new RecoveryError('백업 때 보관한 SHA-256 64자리가 필요합니다.');
   }
