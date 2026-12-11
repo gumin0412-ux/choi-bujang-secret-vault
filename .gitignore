@@ -6,3 +6,11 @@ node_modules/
 public/aleph.json
 .vercel
 .env*
+
+/supabase/.temp/
+
+/supabase/.branches/
+
+.vercel/
+
+artifacts/submission.json

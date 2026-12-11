@@ -1,4 +1,4 @@
-import { isUUID, requireLogin, responseHeaders } from './notes-api.mjs';
+import { isUUID, itemId, requireLogin, responseHeaders } from './notes-api.mjs';
 
 export async function isVerifiedInstructor({ identity, database }) {
   if (identity.kind !== 'student') return false;
@@ -26,7 +26,7 @@ export function announcementReader({ audience, byId = false }, login = requireLo
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    const id = byId ? req.query?.id : null;
+    const id = byId ? itemId(req) : null;
     if (byId && !isUUID(id)) {
       return res.status(400).json({ error: 'Invalid UUID' });
     }

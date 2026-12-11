@@ -89,7 +89,7 @@ async function deploymentChecks(config, app, target, onFailure) {
       return { ok: step === config.step, text: ', step=' + step + commit };
     }
   });
-  if (config.step === 10) {
+  if (config.step >= 10) {
     await probe('stage10_anonymous_note', '비로그인 개별 메모 HTTP 401', '/api/notes/' + randomUUID(), [401]);
     await probe('stage8_anonymous_announcement', '비로그인 반 공지 HTTP 401', '/api/announcements', [401]);
     const expected = '같은 프로젝트의 공개 키로 원본 메모 API 직접 읽기 HTTP 401 또는 403';
@@ -107,13 +107,18 @@ async function deploymentChecks(config, app, target, onFailure) {
       onFailure('stage5_direct_read');
       checks.push({ attackId: 'stage5_direct_read', expected, observed: target + ' 미실행 (원본 주소·공개 설정 확인 필요)' });
     }
+    if (config.step === 11) {
+      await probe('stage11_anonymous_status', '비로그인 기기 상태 조회 HTTP 401', '/api/device/registration', [401]);
+      checks.push({ attackId: 'stage11_live_approval', expected: '운영 승인 기기의 서명 요청 허용 및 회수 후 거부',
+        observed: target + ' 미실행 (관리자 승인과 해당 탭의 임시 키가 필요한 수동 시험)' });
+    }
   }
   return checks;
 }
 
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config, { recoveryEnv = process.env, httpTarget = '실제 배포', onFailure = () => {} } = {}) {
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (!Number.isInteger(config.step) || config.step < 1 || config.step > 11) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -127,14 +132,18 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
   if (config.step >= 3) {
     const checks = [];
-    if (config.step === 10) {
+    if (config.step >= 10) {
       const { prepareServerRecovery } = await import('../scripts/restore-note.mjs');
-      const { checkRecovery, checkRecoveredAccess } = await import('../scripts/recovery-check.mjs');
+      const { checkRecovery, recoveryAccessEvidence } = await import('../scripts/recovery-check.mjs');
       const { policy } = await prepareServerRecovery(recoveryEnv);
       checks.push({ attackId: 'stage10_policy_backup', expected: '복구 전 원본 7fcbd68의 정책 12개와 저장된 manifest·시험 메모 SHA-256 일치',
         observed: `복구 전 로컬에서 서버용 백업 확인. 원본 ${policy.revision.slice(0, 7)}, ${policy.files}개 정책 및 메모 백업 일치` });
       checks.push(...await checkRecovery(recoveryEnv));
-      checks.push(await checkRecoveredAccess(recoveryEnv));
+      const access = await recoveryAccessEvidence(recoveryEnv, config.step === 11);
+      for (const check of access) {
+        if (check.observed.includes('불일치')) onFailure(check.attackId);
+        checks.push(check);
+      }
     }
     checks.push(...await deploymentChecks(config, app, httpTarget, onFailure));
 
@@ -142,6 +151,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
       const { decide } = await import('./decider.mjs');
       const deviceRequest = fixtureRequests().normal;
       delete deviceRequest.deviceRegistered;
+      const stage6Results = [];
 
       for (const [name, fields, expected] of [
         ['registered_device', { deviceRegistered: true }, 'allow'],
@@ -149,7 +159,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
         ['missing_device_status', {}, 'deny'],
         ['invalid_device_status', { deviceRegistered: 'true' }, 'deny']
       ]) {
-        const inputs = config.step === 10 && name === 'invalid_device_status'
+        const inputs = config.step >= 10 && name === 'invalid_device_status'
           ? [fields, { deviceRegistered: null }, { deviceRegistered: 1 }] : [fields];
         const decisions = [];
         let valid = true;
@@ -163,12 +173,17 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
             Array.isArray(result.ruleIds) && result.ruleIds.includes('device_registered');
         }
         if (!valid) onFailure(name);
-        checks.push({
+        if (config.step === 11) stage6Results.push(name + '=' + decisions.join('/') + (valid ? '' : ' FAIL'));
+        else checks.push({
           attackId: name,
           expected: 'Local synthetic decision: ' + expected + (inputs.length > 1 ? ' (string, null, number)' : ''),
           observed: 'Local synthetic check ' + (valid ? 'PASS' : 'FAIL') + ', decision=' + decisions.join('/')
         });
       }
+      if (config.step === 11) checks.push({
+        attackId: 'stage6_device_decisions', expected: 'Local synthetic: registered allow, unregistered/missing/string/null/number deny',
+        observed: 'Local synthetic: ' + stage6Results.join(', ')
+      });
     }
 
 
@@ -196,17 +211,17 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
 
         if (result.decision !== expected) {
           onFailure(name);
-          if (config.step !== 10) throw new Error('Fixture failed: ' + name);
+          if (config.step < 10) throw new Error('Fixture failed: ' + name);
         }
 
-        if (config.step === 10) decisions.push(result.decision);
+        if (config.step >= 10) decisions.push(result.decision);
         else checks.push({
           attackId: name,
           expected: 'Local fixture: ' + expected,
           observed: 'Local fixture: ' + result.decision
         });
       }
-      if (config.step === 10) checks.push({
+      if (config.step >= 10) checks.push({
         attackId: 'stage7_post_restore',
         expected: '로컬 정상/복합 이상/재인증 요청 allow/step_up/allow',
         observed: '로컬 가상 요청 ' + (decisions.some((value, i) => value !== cases[i][2]) ? '불일치 ' : '') + decisions.join('/')
@@ -232,7 +247,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
 
             if (!passed) {
               onFailure('stage8_resource_group_' + (start / 4 + 1));
-              if (config.step !== 10) throw new Error('Stage 8 resource regression failed');
+              if (config.step < 10) throw new Error('Stage 8 resource regression failed');
             }
 
             checks.push({
@@ -281,7 +296,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
       for (let i = 0; i < results.length; i++) {
         if (!results[i].passed) {
           onFailure(ids[i]);
-          if (config.step !== 10) throw new Error('Detection fixture failed: ' + ids[i]);
+          if (config.step < 10) throw new Error('Detection fixture failed: ' + ids[i]);
         }
 
         if (config.step === 9) {
@@ -293,7 +308,7 @@ export async function runAttackChecks(config, { recoveryEnv = process.env, httpT
         }
       }
 
-      if (config.step === 10) {
+      if (config.step >= 10) {
         // Keep all six detection fixtures within the submission's 20-entry limit.
         const status = results.every(item => item.passed) ? '일치' : '불일치';
         const observed = actions.filter(action => action === 'observe').length;

@@ -182,7 +182,7 @@ test('Stage 10 submission runs recovery checks and fits the 20-entry limit', asy
   });
   const bytes = asBytes(fixture());
   const failures = [];
-  const checks = await runAttackChecks({ ...config, publicAppUrl: 'https://practice.invalid' }, {
+  const checks = await runAttackChecks({ ...config, step: 10, publicAppUrl: 'https://practice.invalid' }, {
     recoveryEnv: { ...fixtureEnv, STAGE10_BACKUP_BASE64: bytes.toString('base64'), STAGE10_BACKUP_SHA256: digest(bytes) },
     httpTarget: '로컬 모의 HTTP', onFailure: id => failures.push(id)
   });

@@ -1,6 +1,7 @@
 import {
   responseHeaders,
   requireLogin,
+  itemId,
   isUUID,
   validNote,
   formatNote
@@ -13,7 +14,7 @@ export default async function handler(req, res) {
   if (!auth) return;
 
   const { identity, database } = auth;
-  const id = req.query.id;
+  const id = itemId(req);
 
   if (!isUUID(id)) {
     return res.status(400).json({
