@@ -1,4 +1,4 @@
-# BYTE BACK 방어전 - 8단계 저장점
+# BYTE BACK 방어전 - 9단계 저장점
 
 ## 2단계 당시 구현 기록
 - 1단계는 가상 자료가 공개되던 시작 상태입니다. 2단계는 정적 자료를 학습용 Supabase DB로 옮기는 단계입니다.
@@ -356,3 +356,44 @@ npm.cmd run bundle
 실제 계정별 교차 접근 및 강사 관리 API 검증은 별도 실측 대상.
 운영 심판 판정과 실제 운영 권한 검증은 미검증.
 test:package 기존 시작 틀 불일치는 별도 확인.
+
+
+## 9단계 - 도플갱어를 찾고 권한을 거둡니다
+
+### 구현 내용
+
+- src/detect.mjs의 detect(events) 구현
+- at, method, identity.sub 세 값만 사용
+- 같은 사용자 GET 사건을 시각순으로 정렬
+- 10분 이동 창에서 120건 초과 탐지
+- 정확히 120건은 observe
+- 121건 이상은 propose_revocation
+- 다른 사용자와 GET 이외 사건은 합산하지 않음
+- 정확한 반환 객체 계약 유지
+- 메모 내용, 토큰, 실명 저장 및 출력 없음
+- 기존 판정기, API, 화면, 허용 경로 보존
+- 실제 회수 API 및 기기 권한 변경 없음
+
+### 로컬 검증
+
+- detect:test: 6/6 PASS
+- 추가 시험: 16/16 PASS
+- fixture:7: PASS
+- decider:test: PASS
+- test:r5: PASS
+- 로컬 빌드: PASS
+
+### 실행 방법
+
+npm.cmd run detect:test
+node --test test/stage9.test.mjs
+npm.cmd run bundle
+
+### 검증 한계
+
+- 10분 경계에 정확히 걸치는 사건은 포함한다.
+- 운영 엔진 사건 전달 및 실제 접속 회수는 미실행.
+- 운영 심판 판정은 미검증.
+- 기존 8단계 실제 계정별 권한 시험은 별도 실측 대상.
+- test:package 기존 시작 틀 불일치는 별도 확인.
+- 자체 점검과 운영 심판의 판정을 구분한다.

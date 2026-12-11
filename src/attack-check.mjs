@@ -41,7 +41,7 @@ async function stage8ResourceChecks(decide, normal, suspicious) {
 
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5, 6, 7, 8].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -188,8 +188,76 @@ export async function runAttackChecks(config) {
         });
       }
 
-      if (config.step === 8) {
-        checks.push(...await stage8ResourceChecks(decide, normal, suspicious));
+      if (config.step >= 8) {
+        const resourceChecks =
+          await stage8ResourceChecks(decide, normal, suspicious);
+
+        if (config.step === 8) {
+          checks.push(...resourceChecks);
+        } else {
+          for (let start = 0; start < resourceChecks.length; start += 4) {
+            const group = resourceChecks.slice(start, start + 4);
+
+            const passed = group.every(item => {
+              const expected = item.expected.replace('Local fixture: ', '');
+              const observed = item.observed.replace('Local fixture: ', '');
+              return observed.split(', ').every(value =>
+                value.endsWith('=' + expected)
+              );
+            });
+
+            if (!passed) {
+              throw new Error('Stage 8 resource regression failed');
+            }
+
+            checks.push({
+              attackId: 'stage8_resource_group_' + (start / 4 + 1),
+              expected: 'Local resource checks match expected decisions',
+              observed: 'Local fixtures: ' + group.length + '/' + group.length + ' PASS'
+            });
+          }
+        }
+      }
+    }
+
+    if (config.step === 9) {
+      const { detect } = await import('./detect.mjs');
+      const { checkDetection } = await import('../scripts/detect-test.mjs');
+
+      const results = await checkDetection(detect);
+
+      if (results.length !== 6) {
+        throw new Error('Unexpected detection test count');
+      }
+
+      const ids = [
+        'stage9_normal_30',
+        'stage9_boundary_120',
+        'stage9_burst_121',
+        'stage9_burst_200',
+        'stage9_separate_subjects',
+        'stage9_slow_reads'
+      ];
+
+      const expected = [
+        'observe',
+        'observe',
+        'propose_revocation',
+        'propose_revocation',
+        'observe',
+        'observe'
+      ];
+
+      for (let i = 0; i < results.length; i++) {
+        if (!results[i].passed) {
+          throw new Error('Detection fixture failed: ' + ids[i]);
+        }
+
+        checks.push({
+          attackId: ids[i],
+          expected: 'Local fixture: ' + expected[i],
+          observed: 'Local exact response check: PASS'
+        });
       }
     }
 
