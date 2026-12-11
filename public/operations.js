@@ -3,7 +3,7 @@ const sources = {
   synthetic: '가상 판정·탐지', 'fixture-api': 'CLI 격리 DB와 원본 핸들러', backup: '보관 백업 대조', 'device-db': '학생 기기 DB',
   aleph: 'ALEPH SDP 계약', archive: '1단계 보관본'
 };
-const statuses = { pass: '일치', fail: '불일치', pending: '수동 대기', unavailable: '확인 불가' };
+const statuses = { pass: '일치', fail: '불일치', pending: '미실행', unavailable: '확인 불가' };
 function element(tag, value) {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
@@ -20,8 +20,8 @@ export function renderOperations(target, report) {
     grid.append(box);
   }
   card('실제 HTTP 응답', '정상 요청 일치 ' + summary.normalHttp.pass + '건 · 금지 요청 일치 ' + summary.forbiddenHttp.pass + '건',
-    '불일치 ' + summary.http.fail + '건 · 응답 없음 ' + summary.http.unavailable + '건');
-  card('학생 검증표', '전체 ' + summary.all.total + '행 · 수동 대기 ' + summary.all.pending + '행 · 확인 불가 ' + summary.all.unavailable + '행',
+    '불일치 ' + summary.http.fail + '건 · 응답 없음 ' + summary.http.unavailable + '건 · 미실행 ' + summary.http.pending + '건');
+  card('학생 검증표', '전체 ' + summary.all.total + '행 · 미실행 ' + summary.all.pending + '행 · 확인 불가 ' + summary.all.unavailable + '행',
     '가상 검증 일치 ' + summary.synthetic.pass + '건 · 불일치 ' + summary.synthetic.fail + '건 · 확인 불가 ' + summary.synthetic.unavailable + '건');
   card('공식 최종 시험', '총 ' + official.total + '건 · 실행 ' + official.executed + '건',
     '공식 사례 목록 미제공 · 미실행 ' + official.unexecuted + '건');

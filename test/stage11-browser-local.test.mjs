@@ -218,6 +218,35 @@ test('Stage 12 role refusal exposes no records and an approved student can retur
   assert.equal(app.element('#notes').children.length, 1);
 });
 
+test('Stage 12 dashboard totals and the unexecuted filter agree with the displayed evidence rows', async t => {
+  const app = await browserFixture(t, 'instructor');
+  await app.approve();
+  await app.element('#open-operations').onclick();
+  const [, grid, , label, scroll] = app.element('#ops-content').children;
+  const body = scroll.children[0].children[1];
+  const rows = body.children;
+  const count = (records, status) => records.filter(tr => tr['data-status'] === status).length;
+  const http = rows.filter(tr => ['배포 HTTP', '원본 DB HTTP'].includes(tr.children[6].textContent));
+  const fixtures = rows.filter(tr => ['가상 판정·탐지', 'CLI 격리 DB와 원본 핸들러'].includes(tr.children[6].textContent));
+  const lines = title => grid.children.find(card => card.children[0].textContent === title)
+    .children.slice(1).map(node => node.textContent);
+  assert.deepEqual(lines('실제 HTTP 응답'), [
+    '정상 요청 일치 ' + count(http.filter(tr => tr.children[1].textContent === '정상'), 'pass') +
+      '건 · 금지 요청 일치 ' + count(http.filter(tr => tr.children[1].textContent === '금지'), 'pass') + '건',
+    '불일치 ' + count(http, 'fail') + '건 · 응답 없음 ' + count(http, 'unavailable') + '건 · 미실행 ' + count(http, 'pending') + '건',
+  ]);
+  assert.deepEqual(lines('학생 검증표'), [
+    '전체 ' + rows.length + '행 · 미실행 ' + count(rows, 'pending') + '행 · 확인 불가 ' + count(rows, 'unavailable') + '행',
+    '가상 검증 일치 ' + count(fixtures, 'pass') + '건 · 불일치 ' + count(fixtures, 'fail') + '건 · 확인 불가 ' + count(fixtures, 'unavailable') + '건',
+  ]);
+  const filter = label.children[0];
+  filter.value = 'pending';
+  filter.handlers.change();
+  const cases = records => records.map(tr => tr.children[0].textContent);
+  assert.deepEqual(cases(body.children), cases(rows.filter(tr => tr['data-status'] === 'pending')));
+  assert.ok(cases(body.children).includes('12 · s12.revision-end'));
+});
+
 test('an open operations view rechecks the instructor role and removes the table after demotion', async t => {
   const app = await browserFixture(t, 'instructor');
   await app.approve();

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createOperationsHandler } from '../api/instructor/operations.js';
 import { createSubmission } from '../scripts/bundle.mjs';
 import { digest, practiceNote } from '../scripts/recovery-check.mjs';
-import { runAttackChecks, runVaultRegressionChecks } from '../src/attack-check.mjs';
+import { runAttackChecks, runVaultRegressionChecks, stage12Attempts } from '../src/attack-check.mjs';
 import { RULE_IDS } from '../src/decider.mjs';
 import { collectEvidence } from '../src/operations-evidence.mjs';
 import { startVault } from './fixtures/stage11-vault.mjs';
@@ -125,6 +126,11 @@ test('deployment identity mismatches and missing DB counts cannot produce a veri
   const report = await collectEvidence({ fetcher, recoveryEnv, workingCopy: { base: commit, testedCommit: commit },
     database: { from: () => query } });
   assert.equal(row(report, 's12.revision').executionStatus, 'fail');
+  assert.equal(row(report, 's12.revision').testedCommit, 'c'.repeat(40));
+  const last = row(report, 's12.revision-end');
+  assert.equal(last.testedCommit, 'd'.repeat(40));
+  assert.equal(last.executionStatus, 'fail');
+  assert.match(last.actualResult, /^HTTP 200 .*측정 중 배포 변경/u);
   assert.equal(row(report, 's02.home').testedCommit, null);
   assert.equal(row(report, 's06.registered').testedCommit, commit);
   assert.equal(row(report, 's11.count').executionStatus, 'unavailable');
@@ -219,4 +225,119 @@ test('post-restore procedure at Stage 12 retains the Stage 10 and 11 regression 
     assert.ok(attempts.find(a => a.attackId === id));
   }
   assert.match(attempts.find(a => a.attackId === 'deployment_identity').observed, /step=12/u);
+});
+
+test('each Stage 12 HTTP fetch carries the probe key and the matching v2 submission attackId', async t => {
+  const server = createServer((_req, res) => {
+    res.writeHead(503, { 'x-request-id': requestId });
+    res.end();
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const loopback = new URL('/aleph.json', 'http://127.0.0.1:' + server.address().port);
+  const nativeFetch = globalThis.fetch;
+  let revisionReads = 0;
+  const fetch = t.mock.method(globalThis, 'fetch', (url, init) => {
+    if (url.pathname === '/aleph.json' && ++revisionReads === 2) return nativeFetch(loopback, init);
+    return simulatedHttp(url, init);
+  });
+
+  const started = Date.now();
+  let report;
+  const attempts = await runAttackChecks(config, { recoveryEnv, workingCopy, onEvidence(value) { report = value; } });
+  const bundle = createSubmission({ config, commit, repoUrl: config.repoUrl, changedFiles: ['src/operations-http.mjs'],
+    policyRules: RULE_IDS, notes: { explanation: '로컬 증거 연결 시험', blockedAt: 'stage10_restore_pending' }, attackAttempts: attempts });
+  const byPath = new Map([
+    ['/', 's02.home'], ['/data.json', 's02.static'], ['/api/notes', 's03.anonymous'],
+    ['/rest/v1/notes', 's05.direct'], ['/api/announcements', 's08.anonymous'],
+    ['/api/device/registration', 's11.anonymous'], [operationsPath, 's12.anonymous'],
+  ]);
+  const revisions = ['s12.revision', 's12.revision-end'];
+  const tagged = new Set();
+  for (const call of fetch.mock.calls) {
+    const [url, init] = call.arguments;
+    const id = url.pathname === '/aleph.json' ? revisions.shift() : byPath.get(url.pathname);
+    const attempt = bundle.attackAttempts.find(item => item.attackId === id);
+    assert.ok(attempt, 'missing submission entry for ' + url.pathname);
+    assert.deepEqual(init.alephEvidence, { caseId: attempt.attackId, requestKey: 'probe' });
+    assert.equal(tagged.has(id), false);
+    tagged.add(id);
+    const record = row(report, id);
+    const response = await call.result;
+    assert.equal(record.httpStatus, response.status);
+    assert.equal(record.actualResult.split(' · ')[0], 'HTTP ' + response.status);
+    assert.equal(attempt.observed, '[' + record.evidenceSource + '] ' + record.executionStatus + ' ' + record.actualResult);
+    assert.ok(Date.parse(record.checkedAt) >= started && Date.parse(record.checkedAt) <= Date.now());
+  }
+  const http = report.rows.filter(record => ['app-http', 'origin-http'].includes(record.evidenceSource));
+  assert.deepEqual(tagged, new Set(http.map(record => record.caseId)));
+  assert.equal(tagged.size, 9);
+  assert.equal(row(report, 's12.revision').httpStatus, 200);
+  const last = row(report, 's12.revision-end');
+  assert.equal(last.httpStatus, 503);
+  assert.equal(last.executionStatus, 'fail');
+  assert.equal(last.requestId, requestId);
+  assert.equal(last.testedCommit, null);
+  assert.equal(report.rows.length, 45);
+  assert.ok(bundle.attackAttempts.length <= 20);
+  for (const item of bundle.attackAttempts.filter(attempt => !tagged.has(attempt.attackId))) {
+    assert.doesNotMatch(item.observed, /HTTP \d{3}/u);
+  }
+});
+
+test('skipped checks, missing responses and HTTP failures remain distinct in the evidence and submission', async () => {
+  const sent = [];
+  const fetcher = (url, init) => {
+    sent.push(init.alephEvidence.caseId);
+    if (url.pathname === '/aleph.json') return undefined;
+    if (url.pathname === '/api/announcements') throw new Error('offline fixture');
+    if (url.pathname === '/api/notes') return new Response('invalid JSON', { status: 401 });
+    return simulatedHttp(url, init);
+  };
+  const report = await collectEvidence({ fetcher, recoveryEnv, workingCopy });
+  const attempts = stage12Attempts(report);
+  for (const [id, status, detail] of [
+    ['s12.revision', 'unavailable', '응답 없음'], ['s08.anonymous', 'unavailable', '응답 없음'],
+    ['s12.revision-end', 'pending', '미실행'],
+  ]) {
+    assert.equal(sent.includes(id), status === 'unavailable');
+    const record = row(report, id);
+    assert.equal(record.executionStatus, status);
+    for (const field of ['httpStatus', 'actualResult', 'checkedAt', 'requestId', 'testedCommit']) assert.equal(record[field], null);
+    assert.equal(attempts.find(item => item.attackId === id).observed, '[app-http] ' + status + ' ' + detail);
+  }
+  const failure = row(report, 's03.anonymous');
+  assert.equal(failure.executionStatus, 'fail');
+  assert.equal(failure.httpStatus, 401);
+  assert.match(failure.actualResult, /^HTTP 401 ·/u);
+  assert.ok(report.rows.filter(record => record.evidenceSource === 'manual-api')
+    .every(record => record.executionStatus === 'pending' && record.actualResult === null));
+  assert.match(attempts.find(item => item.attackId === 'vault_manual-api').observed, /pending .*미실행/u);
+  assert.match(attempts.find(item => item.attackId === 'vault_catalog_status').observed, /실행 0건 · 미실행 41건/u);
+  assert.deepEqual(report.summary.http, { total: 9, pass: 5, fail: 1, pending: 1, unavailable: 2 });
+  assert.ok(attempts.length <= 20);
+});
+
+test('matching deployment reads cannot attribute a commit to a missing HTTP response', async () => {
+  const report = await collectEvidence({ recoveryEnv, workingCopy, fetcher(url, init) {
+    if (url.pathname === operationsPath) return Response.error();
+    return simulatedHttp(url, init);
+  } });
+  assert.equal(row(report, 's12.revision-end').testedCommit, commit);
+  assert.equal(row(report, 's03.anonymous').testedCommit, commit);
+  const absent = row(report, 's12.anonymous');
+  assert.equal(absent.executionStatus, 'unavailable');
+  for (const field of ['httpStatus', 'actualResult', 'testedCommit', 'checkedAt', 'requestId']) assert.equal(absent[field], null);
+});
+
+test('README attributes the provided engine and identifies all five student implementations', () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme.replaceAll('**', ''), /ALEPH SDP 엔진은 운영자가 제공/u);
+  const student = readme.match(/학생은 ([^\n]+?) 구현했습니다/u)?.[1];
+  assert.ok(student);
+  for (const component of ['판정기', '탐지 규칙', '접속 앱', '금고', '운영 대시보드']) assert.ok(student.includes(component));
+  assert.doesNotMatch(student, /ALEPH SDP 엔진/u);
 });

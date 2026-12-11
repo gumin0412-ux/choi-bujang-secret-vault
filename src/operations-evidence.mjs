@@ -8,7 +8,7 @@ import { checkDetection, detectionProcedures } from '../scripts/detect-test.mjs'
 import { policyRevision } from '../scripts/recovery-policy.mjs';
 import { prepareServerRecovery } from '../scripts/restore-note.mjs';
 import { deploymentIdentity } from '../scripts/deployment-identity.mjs';
-import { measureHttp } from './operations-http.mjs';
+import { isHttpSource, measureHttp } from './operations-http.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
 export const recoveryBlocker = 'stage10_restore_pending';
@@ -56,6 +56,7 @@ const cases = [
   ['s12.dashboard', 'normal', 'manual-api', '승인 기기의 강사가 작전실 열기', '200 · 집계와 증거표'],
   ['s12.anonymous', 'forbidden', 'app-http', '로그인 없이 작전실 조회', '401 · 로그인 필요'],
   ['s12.student', 'forbidden', 'manual-api', '승인된 일반 학생이 작전실 조회', '403'],
+  ['s12.revision-end', 'normal', 'app-http', '점검이 끝난 뒤 배포 식별 파일 재조회', '200 · 설정과 일치하고 점검 시작과 같은 배포 단계·커밋'],
 ].map(([caseId, category, evidenceSource, requestDescription, expectedResult]) => ({
   caseId, stage: Number(caseId.slice(1, 3)), category, evidenceSource, requestDescription, expectedResult,
 }));
@@ -112,7 +113,7 @@ export function summarizeEvidence(rows) {
     for (const row of selected) result[row.executionStatus]++;
     return result;
   }
-  const http = rows.filter(row => ['app-http', 'origin-http'].includes(row.evidenceSource));
+  const http = rows.filter(row => isHttpSource(row.evidenceSource));
   return {
     all: counts(rows), http: counts(http),
     normalHttp: counts(http.filter(row => row.category === 'normal')),
@@ -140,6 +141,9 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
     const row = { ...procedure, actualResult: null,
       requestId: null, checkedAt: null, executionStatus: evidenceSource === 'manual-api' ? 'pending' : 'unavailable',
       testedCommit: null };
+    if (isHttpSource(evidenceSource)) {
+      return { ...row, executionStatus: 'pending', httpStatus: null, ...http.get(caseId) };
+    }
     if (fixtures.has(caseId)) return { ...row, ...fixtures.get(caseId), testedCommit: testedSource };
     if (evidenceSource === 'fixture-api') {
       const observed = access.find(item => item.caseId === caseId);
@@ -151,7 +155,7 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
     }
     if (caseId === 's10.integrity' && backup) return { ...row, ...backup, testedCommit: testedSource };
     if (caseId === 's11.count' && revoked) return { ...row, ...revoked };
-    return { ...row, ...http.get(caseId) };
+    return row;
   });
   const byId = new Map(rows.map(row => [row.caseId, row]));
   const detection = rows.filter(row => Number.isInteger(row.eventCount));

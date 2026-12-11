@@ -33,10 +33,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await writeEvidence(report);
     const { http, synthetic, all } = report.summary;
     console.log('artifacts/stage12-evidence.json');
-    console.log('배포·원본 HTTP 일치 ' + http.pass + ', 불일치 ' + http.fail + ', 응답 없음 ' + http.unavailable);
-    console.log('로컬 가상 일치 ' + synthetic.pass + '/' + synthetic.total + ', 수동 대기 ' + all.pending);
+    console.log('배포·원본 HTTP 일치 ' + http.pass + ', 불일치 ' + http.fail + ', 응답 없음 ' + http.unavailable + ', 미실행 ' + http.pending);
+    console.log('로컬 가상 일치 ' + synthetic.pass + '/' + synthetic.total + ', 전체 미실행 ' + all.pending);
     if (all.fail) process.exitCode = 1;
-    else if (http.unavailable || synthetic.unavailable || report.recovery.integrity !== 'pass') process.exitCode = 2;
+    else if (http.unavailable || http.pending || synthetic.unavailable || report.recovery.integrity !== 'pass') process.exitCode = 2;
   } catch {
     console.error('작전실 검증표를 생성할 수 없습니다.');
     process.exitCode = 1;

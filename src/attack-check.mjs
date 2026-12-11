@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fixtureRequests } from '../scripts/fixture-7.mjs';
+import { isHttpSource } from './operations-http.mjs';
 
 async function stage8ResourceChecks(decide, normal, suspicious) {
   function routes(service, path, pattern, methods) {
@@ -119,22 +120,26 @@ async function deploymentChecks(config, app, target, onFailure) {
 // Keep every student row in the private report. Only bounded summaries enter submission.v2.
 export function stage12Attempts(report) {
   const attempts = [];
-  for (let stage = 1; stage <= 12; stage++) {
-    let part = 0, entry;
-    for (const row of report.rows.filter(item => item.stage === stage)) {
-      const name = row.caseId.split('.')[1];
-      const expected = name + '(' + row.category + ') ' + row.expectedResult;
-      const observed = name + '[' + row.evidenceSource + '] ' + row.executionStatus + (row.actualResult ? ' ' + row.actualResult : '');
-      if (!entry || entry.expected.length + expected.length + 3 > 300 || entry.observed.length + observed.length + 3 > 300) {
-        entry = { attackId: 'vault_stage_' + stage + '_' + (++part), expected: '', observed: '' };
-        attempts.push(entry);
+  for (const [source, rows] of Map.groupBy(report.rows, row => row.evidenceSource)) {
+    if (isHttpSource(source)) {
+      // Use the same ID here and on the fetch, even when two probes read the same URL.
+      for (const row of rows) {
+        const detail = row.actualResult ?? (row.executionStatus === 'pending' ? '미실행' : '응답 없음');
+        attempts.push({ attackId: row.caseId, expected: row.requestDescription + ' · ' + row.expectedResult,
+          observed: '[' + source + '] ' + row.executionStatus + ' ' + detail });
       }
-      entry.expected += (entry.expected ? ' | ' : '') + expected;
-      entry.observed += (entry.observed ? ' | ' : '') + observed;
+      continue;
     }
+    const outcomes = [];
+    for (const [status, matching] of Map.groupBy(rows, row => row.executionStatus)) {
+      outcomes.push(status + ' ' + matching.length + '건' + (status === 'pending' ? ' (미실행)' : ''));
+    }
+    attempts.push({ attackId: 'vault_' + source,
+      expected: [...new Set(rows.map(row => row.expectedResult))].join(' | '),
+      observed: '[' + source + '] ' + outcomes.join(' · ') });
   }
   attempts.push({ attackId: 'vault_catalog_status', expected: '공식 최종 시험 ' + report.official.total + '건',
-    observed: '공식 목록 미제공 · 실행 ' + report.official.executed + '건' });
+    observed: '공식 목록 미제공 · 실행 ' + report.official.executed + '건 · 미실행 ' + report.official.unexecuted + '건' });
   return attempts;
 }
 

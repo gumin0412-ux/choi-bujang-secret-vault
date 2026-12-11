@@ -4,10 +4,14 @@ const commitPattern = /^[0-9a-f]{40}$/u;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 const vercelId = /^(?:[a-z]{3}\d::){1,3}[a-z0-9]{3,12}-\d{10,16}-[0-9a-f]{8,20}$/iu;
 
+export function isHttpSource(source) {
+  return source === 'app-http' || source === 'origin-http';
+}
+
 function requestId(headers) {
   for (const header of ['x-request-id', 'sb-request-id', 'x-kong-request-id', 'x-vercel-id']) {
-    const id = headers.get(header);
-    if (id && id.length <= 96 && (uuid.test(id) || vercelId.test(id) || /^[0-9a-f]{32}$/iu.test(id))) return id;
+    const id = headers?.get?.(header);
+    if (typeof id === 'string' && id.length <= 96 && (uuid.test(id) || vercelId.test(id) || /^[0-9a-f]{32}$/iu.test(id))) return id;
   }
   return null;
 }
@@ -20,20 +24,23 @@ export async function measureHttp(config, fetcher, expectedCommit) {
   if (app.protocol !== 'https:' || app.href !== app.origin + '/' || !app.hostname.endsWith('.vercel.app') || app.port) {
     throw new Error('Invalid configured application');
   }
-  async function probe(id, url, options, inspect) {
+  async function probe(caseId, url, options, inspect) {
     let response;
+    observations.set(caseId, { executionStatus: 'unavailable' });
     try {
       response = await fetcher(url, { ...options, redirect: 'error', cache: 'no-store',
-        credentials: 'omit', signal: AbortSignal.timeout(4000) });
-      if (!Number.isInteger(response?.status) || response.status < 100 || response.status > 599) return;
-      const base = { actualResult: 'HTTP ' + response.status, requestId: requestId(response.headers),
+        credentials: 'omit', signal: AbortSignal.timeout(4000), alephEvidence: { caseId, requestKey: 'probe' } });
+      const status = response?.status;
+      if (!Number.isInteger(status) || status < 100 || status > 599) return;
+      const base = { httpStatus: status, actualResult: 'HTTP ' + status, requestId: null,
         checkedAt: new Date().toISOString(), testedCommit: null };
       try {
+        base.requestId = requestId(response.headers);
         const { matches, detail, ...fields } = await inspect(response);
-        observations.set(id, { ...base, executionStatus: matches ? 'pass' : 'fail',
+        observations.set(caseId, { ...base, executionStatus: matches ? 'pass' : 'fail',
           actualResult: base.actualResult + (detail ? ' · ' + detail : ''), ...fields });
       } catch {
-        observations.set(id, { ...base, executionStatus: 'fail', actualResult: base.actualResult + ' · 응답 형식 확인 실패' });
+        observations.set(caseId, { ...base, executionStatus: 'fail', actualResult: base.actualResult + ' · 응답 형식 확인 실패' });
       }
     } catch { /* Without a response the row stays unavailable, with no result or check time. */ }
     finally { if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => {}); }
@@ -86,13 +93,17 @@ export async function measureHttp(config, fetcher, expectedCommit) {
     directRead().catch(() => {}),
   ]);
   // An alias can move during a run. Attribute other app requests only across matching observations.
-  if (first?.testedCommit) {
-    await get('revision-end', '/aleph.json', identity);
-    const last = observations.get('revision-end');
-    if (first.testedCommit === last?.testedCommit && first.deploymentStep === last.deploymentStep) {
-      for (const [id, row] of observations) if (id !== 's05.direct') row.testedCommit = first.testedCommit;
-    }
-    observations.delete('revision-end');
+  if (!first?.testedCommit) return observations;
+  await get('s12.revision-end', '/aleph.json', identity);
+  const last = observations.get('s12.revision-end');
+  if (!last.testedCommit) return observations;
+  if (first.testedCommit !== last.testedCommit || first.deploymentStep !== last.deploymentStep) {
+    last.executionStatus = 'fail';
+    last.actualResult += ' · 측정 중 배포 변경';
+    return observations;
+  }
+  for (const [id, row] of observations) {
+    if (id !== 's05.direct' && row.httpStatus) row.testedCommit = first.testedCommit;
   }
   return observations;
 }
