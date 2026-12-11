@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   responseHeaders,
   requireLogin,
@@ -67,7 +67,7 @@ export default async function handler(req, res) {
         .json({ error: 'Unable to create note' });
     }
 
-    return res.status(201).json({ id });
+    return res.status(201).json({ id, resourceId: 'notes:' + id });
   }
 
   res.setHeader('Allow', 'GET, POST');

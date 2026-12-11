@@ -1,4 +1,4 @@
-# BYTE BACK 방어전 — 7단계 저장점
+# BYTE BACK 방어전 - 8단계 저장점
 
 ## 2단계 당시 구현 기록
 - 1단계는 가상 자료가 공개되던 시작 상태입니다. 2단계는 정적 자료를 학습용 Supabase DB로 옮기는 단계입니다.
@@ -333,3 +333,26 @@ npm.cmd run fixture:7
 npm.cmd run decider:test
 npm.cmd run test:r5
 npm.cmd run bundle
+
+
+## 8단계 - 자료마다 갈 수 있는 구역을 나눕니다
+
+- 기존 기기 등록 및 추가 인증 규칙 유지
+- resource_authorization 규칙 추가
+- 메모 및 공지 자원 ID 분리
+- 개별 메모 경로 판정 허용
+- 전체 메모 목록 경로 판정 거부
+- 반 공지 GET 허용 및 쓰기 거부
+- 강사 자료 및 알 수 없는 경로 판정 거부
+- 기존 서버 메모 소유권 검사 유지
+- 서버 관리 정보로 강사 권한 확인
+- 화면 메뉴 및 기존 메모 주소 유지
+- 8단계 로컬 판정 시험 19/19 PASS
+- fixture:7 PASS
+- decider:test PASS
+- test:r5 PASS
+- 로컬 빌드 PASS
+
+실제 계정별 교차 접근 및 강사 관리 API 검증은 별도 실측 대상.
+운영 심판 판정과 실제 운영 권한 검증은 미검증.
+test:package 기존 시작 틀 불일치는 별도 확인.

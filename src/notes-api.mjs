@@ -1,4 +1,4 @@
-﻿import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { createLoginVerifier } from './verify-login.mjs';
 
@@ -82,6 +82,7 @@ export function validNote(body) {
 export function formatNote(note) {
   return {
     id: note.id,
+    resourceId: 'notes:' + note.id,
     title: note.title,
     body: note.content
   };

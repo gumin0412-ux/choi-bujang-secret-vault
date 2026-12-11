@@ -1,7 +1,47 @@
-// The student changes this check as each stage adds an attack to the same app.
+import { randomUUID } from 'node:crypto';
+import { fixtureRequests } from '../scripts/fixture-7.mjs';
+
+async function stage8ResourceChecks(decide, normal, suspicious) {
+  function routes(service, path, pattern, methods) {
+    return methods.map(method => ({ service, method, path, route: `${method} ${pattern}` }));
+  }
+
+  const writes = ['POST', 'PUT', 'PATCH', 'DELETE'];
+  const [instructor] = routes('instructor', '/instructor/announcements', '/instructor/announcements', ['GET']);
+  const groups = [
+    ['stage8_note_item', 'allow', routes('notes', '/notes/demo', '/notes/:id', ['GET', 'PUT', 'DELETE'])],
+    ['stage8_note_collection', 'deny', routes('notes', '/notes', '/notes', ['GET', 'POST'])],
+    ['stage8_announcement_read', 'allow', [
+      ...routes('announcements', '/announcements', '/announcements', ['GET']),
+      ...routes('announcements', '/announcements/demo', '/announcements/:id', ['GET'])
+    ]],
+    ['stage8_announcement_writes', 'deny', [
+      ...routes('announcements', '/announcements', '/announcements', writes),
+      ...routes('announcements', '/announcements/demo', '/announcements/:id', writes)
+    ]],
+    ['stage8_instructor', 'deny', [instructor]],
+    ['stage8_unknown_route', 'deny', routes('notes', '/other/demo', '/other/:id', ['GET'])],
+    ['stage8_service_mismatch', 'deny', [{ ...normal, service: 'announcements' }]],
+    ['stage8_reauthenticated_instructor', 'deny', [{
+      ...suspicious, ...instructor, stepUp: { verified: true, authAgeSeconds: 60 }
+    }]]
+  ];
+
+  const checks = [];
+  for (const [attackId, expected, requests] of groups) {
+    const observed = [];
+    for (const fields of requests) {
+      const result = await decide({ ...normal, ...fields, requestId: randomUUID() });
+      observed.push(`${fields.method}=${result.decision}`);
+    }
+    checks.push({ attackId, expected: 'Local fixture: ' + expected, observed: 'Local fixture: ' + observed.join(', ') });
+  }
+  return checks;
+}
+
 // Never return tokens, private keys, real names, or note bodies.
 export async function runAttackChecks(config) {
-  if (![1, 2, 3, 4, 5, 6, 7].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
+  if (![1, 2, 3, 4, 5, 6, 7, 8].includes(config.step)) throw new Error('이 단계의 공격 점검을 src/attack-check.mjs에 구현해 주세요.');
   let app;
   try {
     app = new URL(config.publicAppUrl);
@@ -13,7 +53,7 @@ export async function runAttackChecks(config) {
     throw new Error('aleph.config.json의 실제 배포 주소를 먼저 넣어 주세요.');
   }
   if (typeof config.sampleMarker !== 'string' || !config.sampleMarker) throw new Error('가상 메모의 확인 표시를 넣어 주세요.');
-  if ([3, 4, 5, 6, 7].includes(config.step)) {
+  if (config.step >= 3) {
     const checks = [];
 
     const get = path => fetch(new URL(path, app), {
@@ -79,8 +119,10 @@ export async function runAttackChecks(config) {
     });
 
 
-    if ([6, 7].includes(config.step)) {
+    if (config.step >= 6) {
       const { decide } = await import('./decider.mjs');
+      const deviceRequest = fixtureRequests().normal;
+      delete deviceRequest.deviceRegistered;
 
       for (const [name, fields, expected] of [
         ['registered_device', { deviceRegistered: true }, 'allow'],
@@ -88,14 +130,12 @@ export async function runAttackChecks(config) {
         ['missing_device_status', {}, 'deny'],
         ['invalid_device_status', { deviceRegistered: 'true' }, 'deny']
       ]) {
-        const result = await decide({
-          requestId: 'local-fixture-' + name,
-          ...fields
-        });
+        const request = { ...deviceRequest, requestId: randomUUID(), ...fields };
+        const result = await decide(request);
 
         const valid =
           result?.schema === 'aleph.decision.v1' &&
-          result.requestId === 'local-fixture-' + name &&
+          result.requestId === request.requestId &&
           result.decision === expected &&
           result.reasonCode === (
             expected === 'allow'
@@ -116,11 +156,8 @@ export async function runAttackChecks(config) {
     }
 
 
-    if (config.step === 7) {
+    if (config.step >= 7) {
       const { decide } = await import('./decider.mjs');
-      const { randomUUID } = await import('node:crypto');
-      const { fixtureRequests } =
-        await import('../scripts/fixture-7.mjs');
 
       const { normal, suspicious } = fixtureRequests();
 
@@ -149,6 +186,10 @@ export async function runAttackChecks(config) {
           expected: 'Local fixture: ' + expected,
           observed: 'Local fixture: ' + result.decision
         });
+      }
+
+      if (config.step === 8) {
+        checks.push(...await stage8ResourceChecks(decide, normal, suspicious));
       }
     }
 

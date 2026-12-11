@@ -2,8 +2,28 @@
 
 export const RULE_IDS = Object.freeze([
   'device_registered',
-  'step_up_required'
+  'step_up_required',
+  'resource_authorization'
 ]);
+
+function isItemPath(path, prefix) {
+  if (typeof path !== 'string' || !path.startsWith(prefix)) return false;
+  const id = path.slice(prefix.length);
+  return !['.', '..', 'export'].includes(id.toLowerCase()) && /^[A-Za-z0-9._~-]+$/u.test(id);
+}
+
+function allowsResource({ service, method, path, route }) {
+  if (service === 'notes') {
+    return ['GET', 'PUT', 'DELETE'].includes(method)
+      && route === `${method} /notes/:id`
+      && isItemPath(path, '/notes/');
+  }
+  if (service === 'announcements' && method === 'GET') {
+    return (route === 'GET /announcements' && path === '/announcements')
+      || (route === 'GET /announcements/:id' && isItemPath(path, '/announcements/'));
+  }
+  return false;
+}
 
 function readSignals(request) {
   const s = request.signals;
@@ -63,6 +83,11 @@ export async function decide(request) {
     );
   }
 
+  if (!allowsResource(request)) {
+    // The kit supplies this default-deny reason. The rule ID identifies the failed check.
+    return response('deny', 'starter_not_ready', ['resource_authorization']);
+  }
+
   const signals = readSignals(request);
 
   // Synthetic fixture policy, not real location evidence.
@@ -89,20 +114,20 @@ export async function decide(request) {
       return response(
         'allow',
         'approved',
-        ['device_registered', 'step_up_required']
+        ['device_registered', 'resource_authorization', 'step_up_required']
       );
     }
 
     return response(
       'step_up',
       'step_up_required',
-      ['device_registered', 'step_up_required']
+      ['device_registered', 'resource_authorization', 'step_up_required']
     );
   }
 
   return response(
     'allow',
     'approved',
-    ['device_registered']
+    ['device_registered', 'resource_authorization']
   );
 }
