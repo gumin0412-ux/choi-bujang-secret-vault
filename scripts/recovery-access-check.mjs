@@ -1,7 +1,29 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { digest, practiceNote } from './recovery-check.mjs';
 import { registrationPath, startVault } from '../test/fixtures/stage11-vault.mjs';
+
+// A status can match even when the response or the read-back assertion fails.
+async function checkResponse(record, caseId, send, expectedStatus, verify) {
+  let observation = { caseId };
+  let passed = false;
+  record?.(observation);
+  try {
+    const response = await send();
+    const status = response?.status;
+    observation = { caseId, status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+      checkedAt: new Date().toISOString() };
+    record?.(observation);
+    assert.equal(response.status, expectedStatus);
+    if (verify) await verify(response);
+    passed = true;
+    return response;
+  } finally {
+    record?.({ ...observation, checkedAt: observation.checkedAt ?? new Date().toISOString(), passed });
+  }
+}
 
 // This child process has an isolated database and local-only Supabase transport.
 // Authenticate synthetic sessions, then sign requests through the actual API handlers.
@@ -17,14 +39,13 @@ async function checkAccess(vault, record) {
     [note.id, note.owner_id, '수정본', '변경', other.id, other.owner_id, other.title, other.content]);
   const call = (...args) => vault.signed(owner, device, ...args);
   const item = '/api/notes/' + note.id;
-  const repaired = await call('/api/notes/restore', 'POST', { id: note.id });
-  record?.('s10.local-restore', repaired.status);
-  assert.equal(repaired.status, 200);
-  assert.equal(repaired.data.result, 'restored');
-  const own = await call(item);
-  record?.('s04.local-own', own.status);
-  assert.equal(own.status, 200);
-  assert.ok(own.data.id === note.id && digest(own.data.body) === digest(note.content));
+  let own;
+  await checkResponse(record, 's10.local-restore', () => call('/api/notes/restore', 'POST', { id: note.id }), 200, async repaired => {
+    assert.equal(repaired.data.result, 'restored');
+    own = await checkResponse(record, 's04.local-own', () => call(item), 200, result => {
+      assert.ok(result.data.id === note.id && digest(result.data.body) === digest(note.content));
+    });
+  });
   const list = await call('/api/notes');
   assert.ok(list.status === 200 && list.data.length === 1 && list.data[0].id === note.id);
   const input = { title: '임시', body: '연습' };
@@ -38,16 +59,15 @@ async function checkAccess(vault, record) {
   const otherCall = (...args) => vault.signed(second, secondDevice, ...args);
   const otherList = await otherCall('/api/notes');
   assert.ok(otherList.status === 200 && otherList.data.length === 1 && otherList.data[0].id === other.id);
-  const denied = [];
-  for (const method of ['GET', 'PUT', 'DELETE']) {
+  const otherRead = await checkResponse(record, 's04.local-other', () => otherCall(item), 404);
+  const denied = [otherRead.status];
+  for (const method of ['PUT', 'DELETE']) {
     const result = await otherCall(item, method, method === 'PUT' ? input : undefined);
     denied.push(result.status);
-    if (method === 'GET') record?.('s04.local-other', result.status);
   }
   assert.deepEqual(denied, [404, 404, 404]);
   if (record) {
-    const result = await otherCall('/api/notes/restore', 'POST', { id: note.id });
-    record('s10.local-other', result.status);
+    await checkResponse(record, 's10.local-other', () => otherCall('/api/notes/restore', 'POST', { id: note.id }), 404);
   }
   const anonymous = await vault.call(item);
   assert.equal(anonymous.status, 401);
@@ -70,9 +90,13 @@ async function checkDevice(vault, record) {
   for (const state of ['pending', 'approved', 'denied', 'revoked', 'expired']) {
     if (state !== 'pending') await vault.decide(device.id, state);
     const status = await signed(registrationPath);
-    const result = await signed(path);
+    const result = record && (state === 'approved' || state === 'revoked')
+      ? await checkResponse(record, 's11.local-' + state, () => signed(path), state === 'approved' ? 200 : 403, () => {
+        assert.equal(status.status, 200);
+        assert.equal(status.data.status, state);
+      })
+      : await signed(path);
     observed.push(status.data.status + '=' + result.status);
-    if (state === 'approved' || state === 'revoked') record?.('s11.local-' + state, result.status);
   }
   await vault.decide(device.id, 'approved');
   observed.push('unsigned=' + (await vault.call(path, { session })).status);
@@ -85,22 +109,27 @@ async function checkDevice(vault, record) {
   vault.controls.unavailable = 'rpc/stage11_consume_proof';
   observed.push('unavailable=' + (await signed(path)).status);
   const expected = 'pending=403 approved=200 denied=403 revoked=403 expired=403 unsigned=403 concurrent=200/403 replay=403 changed=403 unavailable=503';
+  if (record) assert.equal(observed.join(' '), expected);
   return { attackId: 'stage11_device_proof', expected: '로컬 가상 계정·DB ' + expected,
     observed: '로컬 가상 계정·DB ' + (observed.join(' ') === expected ? '' : '불일치 ') + observed.join(' ') };
 }
 
-let vault;
-const records = [];
-const record = process.argv.includes('--operations-evidence') ? (caseId, status) => {
-  records.push({ caseId, status, checkedAt: new Date().toISOString() });
-} : undefined;
-try {
-  vault = await startVault({ STAGE10_POLICY_BACKUP: process.env.STAGE10_POLICY_BACKUP,
-    STAGE10_POLICY_BACKUP_DIR: process.env.STAGE10_POLICY_BACKUP_DIR });
+export async function checkLocalAccess(vault, record, includeDevices = false) {
   const checks = [await checkAccess(vault, record)];
-  if (record || process.argv.includes('--device-evidence')) checks.push(await checkDevice(vault, record));
-  console.log(JSON.stringify(record ? records : checks));
-} catch {
-  console.error('로컬 복구 후 계정별 API 요청 점검에 실패했습니다.');
-  process.exitCode = 1;
-} finally { await vault?.close(); }
+  if (record || includeDevices) checks.push(await checkDevice(vault, record));
+  return checks;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  let vault;
+  const record = process.argv.includes('--operations-evidence') ? row => console.log(JSON.stringify(row)) : undefined;
+  try {
+    vault = await startVault({ STAGE10_POLICY_BACKUP: process.env.STAGE10_POLICY_BACKUP,
+      STAGE10_POLICY_BACKUP_DIR: process.env.STAGE10_POLICY_BACKUP_DIR });
+    const checks = await checkLocalAccess(vault, record, process.argv.includes('--device-evidence'));
+    if (!record) console.log(JSON.stringify(checks));
+  } catch {
+    console.error('로컬 복구 후 계정별 API 요청 점검에 실패했습니다.');
+    process.exitCode = 1;
+  } finally { await vault?.close(); }
+}

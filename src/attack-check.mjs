@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fixtureRequests } from '../scripts/fixture-7.mjs';
-import { isHttpSource } from './operations-http.mjs';
+import { isHttpSource, officialExecutionText } from '../public/operations-summary.js';
 
 async function stage8ResourceChecks(decide, normal, suspicious) {
   function routes(service, path, pattern, methods) {
@@ -47,7 +47,7 @@ async function deploymentChecks(config, app, target, onFailure) {
     let response, observed;
     try {
       response = await fetch(new URL(url, app), {
-        redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store', ...options
+        redirect: config.step === 12 ? 'manual' : 'error', signal: AbortSignal.timeout(10000), cache: 'no-store', ...options
       });
       const detail = inspect ? await inspect(response) : { ok: true, text: '' };
       const matched = statuses.includes(response.status) && detail.ok;
@@ -134,12 +134,13 @@ export function stage12Attempts(report) {
     for (const [status, matching] of Map.groupBy(rows, row => row.executionStatus)) {
       outcomes.push(status + ' ' + matching.length + '건' + (status === 'pending' ? ' (미실행)' : ''));
     }
+    if (source === 'fixture-api' && report.cliFixtureRun === 'fail') outcomes.push('CLI 시험 실행 실패');
     attempts.push({ attackId: 'vault_' + source,
       expected: [...new Set(rows.map(row => row.expectedResult))].join(' | '),
       observed: '[' + source + '] ' + outcomes.join(' · ') });
   }
-  attempts.push({ attackId: 'vault_catalog_status', expected: '공식 최종 시험 ' + report.official.total + '건',
-    observed: '공식 목록 미제공 · 실행 ' + report.official.executed + '건 · 미실행 ' + report.official.unexecuted + '건' });
+  attempts.push({ attackId: 'vault_catalog_status', expected: '과제 안내 기준 공식 최종 시험 ' + report.official.total + '건',
+    observed: '공식 사례 목록·채점 결과 미제공 · ' + officialExecutionText(report.official) });
   return attempts;
 }
 
@@ -152,6 +153,7 @@ export async function runAttackChecks(config, options = {}) {
   for (const row of report.rows) {
     if (row.executionStatus === 'fail') options.onFailure?.(row.caseId);
   }
+  if (report.cliFixtureRun === 'fail' && !report.summary.cliFixtures.fail) options.onFailure?.('vault_fixture-api');
   options.onEvidence?.(report);
   return stage12Attempts(report);
 }

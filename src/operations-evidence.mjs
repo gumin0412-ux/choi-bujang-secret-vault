@@ -8,7 +8,10 @@ import { checkDetection, detectionProcedures } from '../scripts/detect-test.mjs'
 import { policyRevision } from '../scripts/recovery-policy.mjs';
 import { prepareServerRecovery } from '../scripts/restore-note.mjs';
 import { deploymentIdentity } from '../scripts/deployment-identity.mjs';
-import { isHttpSource, measureHttp } from './operations-http.mjs';
+import { measureHttp } from './operations-http.mjs';
+import { isHttpSource, summarizeEvidence } from '../public/operations-summary.js';
+
+export { summarizeEvidence };
 
 const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url), 'utf8'));
 export const recoveryBlocker = 'stage10_restore_pending';
@@ -62,7 +65,11 @@ const cases = [
 }));
 const expectedById = new Map(cases.map(row => [row.caseId, row.expectedResult]));
 
-async function fixtureObservations() {
+async function fixtureResult(run, input) {
+  try { return await run(input); } catch { return null; }
+}
+
+export async function fixtureObservations(decideFixture = decide, detectFixture = detect) {
   const results = new Map();
   const { normal, suspicious } = fixtureRequests();
   const inputs = [
@@ -75,15 +82,15 @@ async function fixtureObservations() {
   ];
   for (const [id, fields] of inputs) {
     const request = { ...fields, requestId: randomUUID() };
-    const result = await decide(request);
+    const result = await fixtureResult(decideFixture, request);
     const matchedId = result?.requestId === request.requestId;
     const action = ['allow', 'deny', 'step_up'].includes(result?.decision) ? result.decision : null;
     const valid = validResponse(request, result, RULE_IDS) && action === expectedById.get(id);
-    results.set(id, { executionStatus: valid ? 'pass' : 'fail', actualResult: action ?? '판정 형식 오류',
+    results.set(id, { executionStatus: valid ? 'pass' : 'fail', actualResult: action ?? '가상 판정 결과 확인 실패',
       requestId: matchedId ? request.requestId : null, checkedAt: new Date().toISOString() });
   }
-  await checkDetection(detect, ({ id, passed, eventCount, action }) => {
-    results.set('s09.' + id, { eventCount, actualResult: action ?? '탐지 형식 오류',
+  await checkDetection(events => fixtureResult(detectFixture, events), ({ id, passed, eventCount, action }) => {
+    results.set('s09.' + id, { eventCount, actualResult: action ?? '가상 탐지 결과 확인 실패',
       checkedAt: new Date().toISOString(), executionStatus: passed ? 'pass' : 'fail' });
   });
   return results;
@@ -107,19 +114,32 @@ async function revocationObservation(database) {
   } catch { return null; }
 }
 
-export function summarizeEvidence(rows) {
-  function counts(selected) {
-    const result = { total: selected.length, pass: 0, fail: 0, pending: 0, unavailable: 0 };
-    for (const row of selected) result[row.executionStatus]++;
-    return result;
-  }
-  const http = rows.filter(row => isHttpSource(row.evidenceSource));
-  return {
-    all: counts(rows), http: counts(http),
-    normalHttp: counts(http.filter(row => row.category === 'normal')),
-    forbiddenHttp: counts(http.filter(row => row.category === 'forbidden')),
-    synthetic: counts(rows.filter(row => ['synthetic', 'fixture-api'].includes(row.evidenceSource))),
-  };
+async function collectLocalAccess(run) {
+  if (!run) return null;
+  try {
+    const result = await run();
+    if (Array.isArray(result)) return { records: result, failed: false };
+    if (Array.isArray(result?.records)) return result;
+  } catch { /* A runner error must leave evidence from other sources available. */ }
+  return { records: [], failed: true };
+}
+
+function localAccessRow(row, access, testedCommit) {
+  if (!access) return row;
+  const observed = access.records.findLast(item => item?.caseId === row.caseId);
+  if (!observed) return { ...row, executionStatus: 'pending' };
+  if (typeof observed.checkedAt !== 'string' || !Number.isFinite(Date.parse(observed.checkedAt))) return row;
+  const status = observed.status;
+  const hasStatus = Number.isInteger(status) && status >= 100 && status <= 599;
+  const measured = { ...row, checkedAt: new Date(observed.checkedAt).toISOString(), testedCommit };
+  if (!hasStatus) return observed.passed === false
+    ? { ...measured, executionStatus: 'fail', actualResult: '로컬 시험 실행 오류' } : row;
+  measured.httpStatus = status;
+  measured.actualResult = 'HTTP ' + status;
+  if (String(status) !== row.expectedResult) return { ...measured, executionStatus: 'fail' };
+  if (observed.passed === true) return { ...measured, executionStatus: 'pass' };
+  if (observed.passed === false) return { ...measured, executionStatus: 'fail', actualResult: measured.actualResult + ' · 검증 실패' };
+  return { ...measured, actualResult: measured.actualResult + ' · 검증 결과 미확인' };
 }
 
 export async function collectEvidence({ database, recoveryEnv = process.env, fetcher = fetch, workingCopy,
@@ -134,10 +154,10 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
   if (requireBackup && !backup) throw new Error('제출 전 원본 정책과 지정 메모의 백업 무결성 확인이 필요합니다.');
   const [http, fixtures, revoked, access] = await Promise.all([
     measureHttp(config, fetcher, testedSource), fixtureObservations(), revocationObservation(database),
-    localAccess ? localAccess() : [],
+    collectLocalAccess(localAccess),
   ]);
   const rows = cases.map(procedure => {
-    const { caseId, evidenceSource, expectedResult } = procedure;
+    const { caseId, evidenceSource } = procedure;
     const row = { ...procedure, actualResult: null,
       requestId: null, checkedAt: null, executionStatus: evidenceSource === 'manual-api' ? 'pending' : 'unavailable',
       testedCommit: null };
@@ -145,14 +165,7 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
       return { ...row, executionStatus: 'pending', httpStatus: null, ...http.get(caseId) };
     }
     if (fixtures.has(caseId)) return { ...row, ...fixtures.get(caseId), testedCommit: testedSource };
-    if (evidenceSource === 'fixture-api') {
-      const observed = access.find(item => item.caseId === caseId);
-      if (Number.isInteger(observed?.status) && observed.status >= 100 && observed.status <= 599 &&
-          typeof observed.checkedAt === 'string' && Number.isFinite(Date.parse(observed.checkedAt))) {
-        return { ...row, actualResult: 'HTTP ' + observed.status, checkedAt: new Date(observed.checkedAt).toISOString(),
-          executionStatus: String(observed.status) === expectedResult ? 'pass' : 'fail', testedCommit: testedSource };
-      }
-    }
+    if (evidenceSource === 'fixture-api') return localAccessRow({ ...row, httpStatus: null }, access, testedSource);
     if (caseId === 's10.integrity' && backup) return { ...row, ...backup, testedCommit: testedSource };
     if (caseId === 's11.count' && revoked) return { ...row, ...revoked };
     return row;
@@ -161,6 +174,10 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
   const detection = rows.filter(row => Number.isInteger(row.eventCount));
   const identity = byId.get('s12.revision');
   const integrity = byId.get('s10.integrity');
+  const summary = summarizeEvidence(rows);
+  let cliFixtureRun = 'unavailable';
+  if (access?.failed || summary.cliFixtures.fail) cliFixtureRun = 'fail';
+  else if (access && summary.cliFixtures.pass === summary.cliFixtures.total) cliFixtureRun = 'pass';
   return {
     project: { stage: config.step, runtimeCommit: testedSource, worktreeBase: sha(workingCopy?.base),
       deploymentStage: identity.deploymentStep ?? null, deploymentRevision: identity.testedCommit },
@@ -171,7 +188,7 @@ export async function collectEvidence({ database, recoveryEnv = process.env, fet
     revocation: { studentDevices: byId.get('s11.count').revokedDevices ?? null, engineEnforcements: null },
     recovery: { revision: policyRevision, integrity: integrity.executionStatus, files: integrity.policyFiles ?? null,
       blockedAt: recoveryBlocker },
-    official: { source: 'assignment', total: 41, executed: 0, unexecuted: 41, catalogStatus: 'unavailable', cases: [] },
-    summary: summarizeEvidence(rows), rows
+    official: { source: 'assignment', total: 41, executed: null, unexecuted: null, catalogStatus: 'unavailable', cases: [] },
+    cliFixtureRun, summary, rows
   };
 }

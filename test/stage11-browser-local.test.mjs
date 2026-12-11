@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { registrationPath, startVault } from './fixtures/stage11-vault.mjs';
 import { createOperationsHandler } from '../api/instructor/operations.js';
 import { collectEvidence } from '../src/operations-evidence.mjs';
 import { fixtureEnv } from './stage10-policy-fixture.mjs';
+import { renderOperations } from '../public/operations.js';
 
 let server;
 before(async () => {
   const operations = createOperationsHandler(({ database }) => collectEvidence({ database, recoveryEnv: fixtureEnv,
-    fetcher: async () => { throw new Error('offline fixture'); } }));
+    fetcher: async url => {
+      if (url.pathname === '/') return new Response(null, { headers: {
+        'content-security-policy': "default-src 'self'", 'x-content-type-options': 'nosniff' } });
+      if (url.pathname === '/data.json') return new Response(null, { status: 302 });
+      if (url.pathname === '/api/notes') return Response.json({ error: 'Login required' }, { status: 401 });
+      throw new Error('offline fixture');
+    } }));
   server = await startVault(fixtureEnv, operations);
 });
 after(async () => { await server?.close(); });
@@ -106,6 +113,7 @@ async function browserFixture(t, role = 'student') {
     requests.push({ path, method: options.method, cache: options.cache,
       signed: Boolean(options.headers['x-vault-signature']) });
     const result = await server.call(path, options);
+    if (path === '/api/instructor/operations' && options.method === 'GET' && result.status === 200) controls.report = result.data;
     if (path === registrationPath && options.method === 'POST') registrationId = result.data.id;
     if (controls.afterResponse) await controls.afterResponse(path, options);
     return options.method === 'HEAD' ? new Response(null, { status: result.status }) : Response.json(result.data, { status: result.status });
@@ -218,16 +226,25 @@ test('Stage 12 role refusal exposes no records and an approved student can retur
   assert.equal(app.element('#notes').children.length, 1);
 });
 
-test('Stage 12 dashboard totals and the unexecuted filter agree with the displayed evidence rows', async t => {
+test('Stage 12 dashboard totals and every status filter agree with the instructor report', async t => {
   const app = await browserFixture(t, 'instructor');
   await app.approve();
   await app.element('#open-operations').onclick();
   const [, grid, , label, scroll] = app.element('#ops-content').children;
   const body = scroll.children[0].children[1];
   const rows = body.children;
+  const report = app.controls.report;
+  assert.deepEqual(rows.map(tr => [tr.children[0].textContent, tr['data-status'], tr.children[4].textContent]),
+    report.rows.map(r => [r.stage + ' · ' + r.caseId, r.executionStatus, r.actualResult ?? '—']));
   const count = (records, status) => records.filter(tr => tr['data-status'] === status).length;
   const http = rows.filter(tr => ['배포 HTTP', '원본 DB HTTP'].includes(tr.children[6].textContent));
-  const fixtures = rows.filter(tr => ['가상 판정·탐지', 'CLI 격리 DB와 원본 핸들러'].includes(tr.children[6].textContent));
+  const policy = rows.filter(tr => tr.children[6].textContent === '가상 판정·탐지');
+  const cli = rows.filter(tr => tr.children[6].textContent === 'CLI 전용 · 격리 DB와 API');
+  const outcomes = records => '일치 ' + count(records, 'pass') + '건 · 불일치 ' + count(records, 'fail') +
+    '건 · 미실행 ' + count(records, 'pending') + '건 · 확인 불가 ' + count(records, 'unavailable') + '건';
+  assert.equal(cli.length, report.summary.cliFixtures.total);
+  assert.equal(count(cli, 'unavailable'), cli.length);
+  assert.equal(count(policy, 'pass'), report.summary.policyFixtures.pass);
   const lines = title => grid.children.find(card => card.children[0].textContent === title)
     .children.slice(1).map(node => node.textContent);
   assert.deepEqual(lines('실제 HTTP 응답'), [
@@ -236,15 +253,47 @@ test('Stage 12 dashboard totals and the unexecuted filter agree with the display
     '불일치 ' + count(http, 'fail') + '건 · 응답 없음 ' + count(http, 'unavailable') + '건 · 미실행 ' + count(http, 'pending') + '건',
   ]);
   assert.deepEqual(lines('학생 검증표'), [
-    '전체 ' + rows.length + '행 · 미실행 ' + count(rows, 'pending') + '행 · 확인 불가 ' + count(rows, 'unavailable') + '행',
-    '가상 검증 일치 ' + count(fixtures, 'pass') + '건 · 불일치 ' + count(fixtures, 'fail') + '건 · 확인 불가 ' + count(fixtures, 'unavailable') + '건',
+    '전체 ' + rows.length + '행', outcomes(rows),
+    '가상 판정·탐지 · ' + outcomes(policy), 'CLI 전용 격리 API · ' + outcomes(cli),
   ]);
+  assert.deepEqual(lines('공식 최종 시험'), ['과제 안내 총 ' + report.official.total + '건', '공식 사례 목록·채점 결과 미제공', '실행 미확인 · 미실행 미확인']);
+  assert.deepEqual(lines('탐지 사건'), ['운영 사건 수 미확인',
+    '가상 사건 ' + report.detection.fixtureEvents + '개 · 시나리오 ' + report.detection.fixtureCases + '건', '가상 회수 제안 ' + report.detection.proposals + '건']);
+  assert.deepEqual(lines('회수 상태'), ['학생 DB 회수 기기 ' + report.revocation.studentDevices + '건', '운영 엔진의 접속 회수 미확인']);
   const filter = label.children[0];
-  filter.value = 'pending';
-  filter.handlers.change();
   const cases = records => records.map(tr => tr.children[0].textContent);
-  assert.deepEqual(cases(body.children), cases(rows.filter(tr => tr['data-status'] === 'pending')));
-  assert.ok(cases(body.children).includes('12 · s12.revision-end'));
+  for (const status of ['pass', 'fail', 'pending', 'unavailable']) {
+    filter.value = status;
+    filter.handlers.change();
+    assert.deepEqual(cases(body.children), cases(rows.filter(tr => tr['data-status'] === status)));
+    assert.equal(body.children.length, report.summary.all[status]);
+  }
+});
+
+test('the saved CLI report displays its own HTTP and fixture totals and treats assignment-only grading as unknown', async t => {
+  const file = new URL('../artifacts/stage12-evidence.json', import.meta.url);
+  if (!existsSync(file)) return t.skip('the private CLI report is absent from a clean checkout');
+  const saved = JSON.parse(readFileSync(file));
+  const app = await browserFixture(t);
+  const target = app.element('#ops-content');
+  renderOperations(target, saved);
+  const [, grid, , , scroll] = target.children;
+  const cards = Object.fromEntries(grid.children.map(card =>
+    [card.children[0].textContent, card.children.slice(1).map(node => node.textContent)]));
+  const policy = saved.rows.filter(r => r.evidenceSource === 'synthetic');
+  const cli = saved.rows.filter(r => r.evidenceSource === 'fixture-api');
+  const expected = rows => ['pass', 'fail', 'pending', 'unavailable'].map(status => rows.filter(r => r.executionStatus === status).length);
+  const numbers = line => [...line.matchAll(/(\d+)건/gu)].map(match => Number(match[1]));
+  assert.equal(scroll.children[0].children[1].children.length, saved.rows.length);
+  assert.deepEqual(numbers(cards['학생 검증표'][1]), expected(saved.rows));
+  assert.deepEqual(numbers(cards['학생 검증표'][2]), expected(policy));
+  assert.deepEqual(numbers(cards['학생 검증표'][3]), expected(cli));
+  const http = saved.rows.filter(r => ['app-http', 'origin-http'].includes(r.evidenceSource));
+  assert.deepEqual(numbers(cards['실제 HTTP 응답'][0]), ['normal', 'forbidden'].map(category =>
+    http.filter(r => r.category === category && r.executionStatus === 'pass').length));
+  assert.deepEqual(numbers(cards['실제 HTTP 응답'][1]), ['fail', 'unavailable', 'pending'].map(status =>
+    http.filter(r => r.executionStatus === status).length));
+  assert.equal(cards['공식 최종 시험'].at(-1), '실행 미확인 · 미실행 미확인');
 });
 
 test('an open operations view rechecks the instructor role and removes the table after demotion', async t => {

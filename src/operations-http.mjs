@@ -4,9 +4,7 @@ const commitPattern = /^[0-9a-f]{40}$/u;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 const vercelId = /^(?:[a-z]{3}\d::){1,3}[a-z0-9]{3,12}-\d{10,16}-[0-9a-f]{8,20}$/iu;
 
-export function isHttpSource(source) {
-  return source === 'app-http' || source === 'origin-http';
-}
+export { isHttpSource } from '../public/operations-summary.js';
 
 function requestId(headers) {
   for (const header of ['x-request-id', 'sb-request-id', 'x-kong-request-id', 'x-vercel-id']) {
@@ -28,7 +26,7 @@ export async function measureHttp(config, fetcher, expectedCommit) {
     let response;
     observations.set(caseId, { executionStatus: 'unavailable' });
     try {
-      response = await fetcher(url, { ...options, redirect: 'error', cache: 'no-store',
+      response = await fetcher(url, { ...options, redirect: 'manual', cache: 'no-store',
         credentials: 'omit', signal: AbortSignal.timeout(4000), alephEvidence: { caseId, requestKey: 'probe' } });
       const status = response?.status;
       if (!Number.isInteger(status) || status < 100 || status > 599) return;

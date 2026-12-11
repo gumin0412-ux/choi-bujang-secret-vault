@@ -104,28 +104,40 @@ export async function checkRecovery(env = process.env) {
   ];
 }
 
-async function runLocalAccess(policyEnv, flags) {
+function runLocalAccess({ STAGE10_POLICY_BACKUP, STAGE10_POLICY_BACKUP_DIR }, flags) {
   // Keep ephemeral sessions and local transport out of the process that sends deployment requests.
   const file = fileURLToPath(new URL('./recovery-access-check.mjs', import.meta.url));
+  return promisify(execFile)(process.execPath, [file, ...flags],
+    { env: { SystemRoot: process.env.SystemRoot, STAGE10_POLICY_BACKUP, STAGE10_POLICY_BACKUP_DIR },
+      windowsHide: true, timeout: 30000, encoding: 'utf8' });
+}
+
+export async function recoveryAccessEvidence(env, includeDevices = false) {
+  const policyEnv = { STAGE10_POLICY_BACKUP_DIR: backupDirectory(env) };
+  if (env.STAGE10_POLICY_BACKUP !== undefined) policyEnv.STAGE10_POLICY_BACKUP = env.STAGE10_POLICY_BACKUP;
   try {
-    const { stdout } = await promisify(execFile)(process.execPath, [file, ...flags],
-      { env: { SystemRoot: process.env.SystemRoot, ...policyEnv },
-        windowsHide: true, timeout: 30000, encoding: 'utf8' });
+    const { stdout } = await runLocalAccess(policyEnv, includeDevices ? ['--device-evidence'] : []);
     return JSON.parse(stdout);
   } catch {
     throw new Error('복구 후 로컬 메모 API 재시험에 실패했습니다.');
   }
 }
 
-export function recoveryAccessEvidence(env, includeDevices = false) {
-  const policyEnv = { STAGE10_POLICY_BACKUP_DIR: backupDirectory(env) };
-  if (env.STAGE10_POLICY_BACKUP !== undefined) policyEnv.STAGE10_POLICY_BACKUP = env.STAGE10_POLICY_BACKUP;
-  return runLocalAccess(policyEnv, includeDevices ? ['--device-evidence'] : []);
-}
-
-export async function localAccessEvidence() {
-  const { fixtureEnv } = await import('../test/stage10-policy-fixture.mjs');
-  return runLocalAccess(fixtureEnv, ['--operations-evidence']);
+export async function localAccessEvidence(policyEnv) {
+  const env = policyEnv ?? (await import('../test/stage10-policy-fixture.mjs')).fixtureEnv;
+  let stdout, failed = false;
+  try {
+    ({ stdout } = await runLocalAccess(env, ['--operations-evidence']));
+  } catch (error) {
+    stdout = error.stdout ?? '';
+    failed = true;
+  }
+  const records = [];
+  for (const line of stdout.trim().split(/\r?\n/u)) {
+    if (!line) continue;
+    try { records.push(JSON.parse(line)); } catch { failed = true; }
+  }
+  return { records, failed };
 }
 
 export async function checkRecoveredAccess(env) {

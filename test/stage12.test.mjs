@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createOperationsHandler } from '../api/instructor/operations.js';
 import { createSubmission } from '../scripts/bundle.mjs';
-import { digest, practiceNote } from '../scripts/recovery-check.mjs';
+import { digest, localAccessEvidence, practiceNote } from '../scripts/recovery-check.mjs';
+import { checkLocalAccess } from '../scripts/recovery-access-check.mjs';
 import { runAttackChecks, runVaultRegressionChecks, stage12Attempts } from '../src/attack-check.mjs';
-import { RULE_IDS } from '../src/decider.mjs';
-import { collectEvidence } from '../src/operations-evidence.mjs';
-import { startVault } from './fixtures/stage11-vault.mjs';
+import { decide, RULE_IDS } from '../src/decider.mjs';
+import { detect } from '../src/detect.mjs';
+import { collectEvidence, fixtureObservations } from '../src/operations-evidence.mjs';
+import { registrationPath, startVault } from './fixtures/stage11-vault.mjs';
 import { fixtureEnv } from './stage10-policy-fixture.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../aleph.config.json', import.meta.url)));
@@ -22,7 +24,7 @@ const workingCopy = { base: 'b'.repeat(40), testedCommit: null };
 const operationsPath = '/api/instructor/operations';
 
 function simulatedHttp(url, options) {
-  assert.equal(options.redirect, 'error');
+  assert.equal(options.redirect, 'manual');
   assert.equal(options.cache, 'no-store');
   assert.ok(['GET', 'HEAD'].includes(options.method));
   assert.equal(new Headers(options.headers).has('authorization'), false);
@@ -67,10 +69,13 @@ test('server totals reconcile to sanitized records, independently for HTTP, fixt
   for (const status of ['pass', 'fail', 'pending', 'unavailable']) {
     assert.equal(summary.all[status], rows.filter(r => r.executionStatus === status).length);
     assert.equal(summary.synthetic[status], rows.filter(r => ['synthetic', 'fixture-api'].includes(r.evidenceSource) && r.executionStatus === status).length);
+    assert.equal(summary.policyFixtures[status], rows.filter(r => r.evidenceSource === 'synthetic' && r.executionStatus === status).length);
+    assert.equal(summary.cliFixtures[status], rows.filter(r => r.evidenceSource === 'fixture-api' && r.executionStatus === status).length);
   }
   assert.equal(summary.normalHttp.pass + summary.forbiddenHttp.pass, summary.http.pass);
   assert.ok(summary.all.pending > 0 && summary.all.unavailable > 0);
-  assert.deepEqual(report.official, { source: 'assignment', total: 41, executed: 0, unexecuted: 41, catalogStatus: 'unavailable', cases: [] });
+  assert.deepEqual(report.official, { source: 'assignment', total: 41, executed: null, unexecuted: null, catalogStatus: 'unavailable', cases: [] });
+  assert.equal(report.cliFixtureRun, 'unavailable');
   assert.equal(report.detection.fixtureEvents, rows.reduce((n, r) => n + (r.eventCount ?? 0), 0));
   assert.equal(report.detection.proposals, rows.filter(r => r.actualResult === 'propose_revocation').length);
   assert.equal(report.detection.liveEvents, null);
@@ -194,6 +199,8 @@ test('Stage 12 uses the v2 bundle validator and keeps the full procedure outside
   assert.equal(row(report, 's10.local-restore').executionStatus, 'pass');
   assert.equal(row(report, 's10.local-other').actualResult, 'HTTP 404');
   assert.equal(row(report, 's11.local-revoked').actualResult, 'HTTP 403');
+  assert.equal(report.cliFixtureRun, 'pass');
+  assert.deepEqual(report.summary.cliFixtures, { total: 6, pass: 6, fail: 0, pending: 0, unavailable: 0 });
   assert.equal(row(report, 's11.revoked').executionStatus, 'pending');
   assert.ok(attempts.some(attempt => attempt.observed.includes('manual-api] pending')));
   assert.ok(attempts.some(attempt => attempt.observed.includes('app-http] pass HTTP 401')));
@@ -209,6 +216,7 @@ test('Stage 12 uses the v2 bundle validator and keeps the full procedure outside
 
 test('post-restore procedure at Stage 12 retains the Stage 10 and 11 regression checks and the current deployment expectation', async t => {
   t.mock.method(globalThis, 'fetch', (url, init) => {
+    assert.equal(init.redirect, 'manual');
     if (url.pathname === '/aleph.json') return Response.json({ step: 12 });
     if (url.pathname === '/') return new Response(null, { headers: { 'content-security-policy': "default-src 'self'",
       'x-content-type-options': 'nosniff' } });
@@ -316,7 +324,10 @@ test('skipped checks, missing responses and HTTP failures remain distinct in the
   assert.ok(report.rows.filter(record => record.evidenceSource === 'manual-api')
     .every(record => record.executionStatus === 'pending' && record.actualResult === null));
   assert.match(attempts.find(item => item.attackId === 'vault_manual-api').observed, /pending .*미실행/u);
-  assert.match(attempts.find(item => item.attackId === 'vault_catalog_status').observed, /실행 0건 · 미실행 41건/u);
+  const official = attempts.find(item => item.attackId === 'vault_catalog_status');
+  assert.match(official.expected, /41건/u);
+  assert.match(official.observed, /채점 결과 미제공 · 실행 미확인 · 미실행 미확인/u);
+  assert.doesNotMatch(official.observed, /\d|null/iu);
   assert.deepEqual(report.summary.http, { total: 9, pass: 5, fail: 1, pending: 1, unavailable: 2 });
   assert.ok(attempts.length <= 20);
 });
@@ -333,6 +344,113 @@ test('matching deployment reads cannot attribute a commit to a missing HTTP resp
   for (const field of ['httpStatus', 'actualResult', 'testedCommit', 'checkedAt', 'requestId']) assert.equal(absent[field], null);
 });
 
+test('a loopback redirect keeps its original status and request ID without requesting the destination', async t => {
+  const visited = [];
+  const server = createServer((req, res) => {
+    visited.push(req.url);
+    if (req.url === '/start') res.writeHead(307, { location: '/destination', 'x-request-id': requestId });
+    res.end();
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const loopback = new URL('/start', 'http://127.0.0.1:' + server.address().port);
+  const report = await collectEvidence({ recoveryEnv, workingCopy, fetcher(url, init) {
+    return url.pathname === '/aleph.json' ? fetch(loopback, init) : simulatedHttp(url, init);
+  } });
+  const first = row(report, 's12.revision');
+  assert.deepEqual(visited, ['/start']);
+  assert.equal(first.executionStatus, 'fail');
+  assert.equal(first.httpStatus, 307);
+  assert.equal(first.actualResult, 'HTTP 307');
+  assert.equal(first.requestId, requestId);
+  assert.ok(Number.isFinite(Date.parse(first.checkedAt)));
+  assert.equal(first.testedCommit, null);
+  assert.equal(row(report, 's12.revision-end').executionStatus, 'pending');
+  assert.equal(stage12Attempts(report).find(item => item.attackId === first.caseId).observed, '[app-http] fail HTTP 307');
+  assert.equal(JSON.stringify(report).includes('/destination'), false);
+});
+
+test('a nonzero fixture child returns the measured failure and leaves later local cases unexecuted', async () => {
+  const report = await collectEvidence({ recoveryEnv, workingCopy, fetcher: simulatedHttp,
+    localAccess: () => localAccessEvidence({ ...fixtureEnv, STAGE10_POLICY_BACKUP: '{}' }) });
+  const failed = row(report, 's10.local-restore');
+  assert.equal(failed.executionStatus, 'fail');
+  assert.equal(failed.actualResult, 'HTTP 503');
+  assert.ok(Number.isFinite(Date.parse(failed.checkedAt)));
+  assert.equal(report.cliFixtureRun, 'fail');
+  assert.deepEqual(report.summary.cliFixtures, { total: 6, pass: 0, fail: 1, pending: 5, unavailable: 0 });
+  for (const record of report.rows.filter(r => r.evidenceSource === 'fixture-api' && r.caseId !== failed.caseId)) {
+    assert.equal(record.executionStatus, 'pending');
+    for (const key of ['httpStatus', 'actualResult', 'requestId', 'checkedAt', 'testedCommit']) assert.equal(record[key], null);
+  }
+  assert.equal(report.summary.http.pass, report.summary.http.total);
+  assert.match(stage12Attempts(report).find(item => item.attackId === 'vault_fixture-api').observed, /CLI 시험 실행 실패/u);
+});
+
+test('a failed local assertion retains its HTTP 200, preceding passes and the unexecuted fixture', async t => {
+  const vault = await startVault(recoveryEnv);
+  t.after(() => vault.close());
+  const fixture = { ...vault, async signed(session, device, path, method, input) {
+    const result = await vault.signed(session, device, path, method, input);
+    if (path === registrationPath && result.data.status === 'approved') result.data.status = 'pending';
+    return result;
+  } };
+  const records = [];
+  await assert.rejects(checkLocalAccess(fixture, record => records.push(record)), { code: 'ERR_ASSERTION' });
+  const report = await collectEvidence({ recoveryEnv, workingCopy, fetcher: simulatedHttp,
+    localAccess: () => ({ records, failed: true }) });
+  assert.deepEqual(report.summary.cliFixtures, { total: 6, pass: 4, fail: 1, pending: 1, unavailable: 0 });
+  const failed = row(report, 's11.local-approved');
+  assert.equal(failed.executionStatus, 'fail');
+  assert.equal(failed.httpStatus, 200);
+  assert.equal(failed.actualResult, 'HTTP 200 · 검증 실패');
+  assert.equal(row(report, 's11.local-revoked').executionStatus, 'pending');
+  assert.equal(row(report, 's10.local-restore').executionStatus, 'pass');
+  assert.equal(row(report, 's10.restore').executionStatus, 'pending');
+  assert.deepEqual(report.summary.http, { total: 9, pass: 9, fail: 0, pending: 0, unavailable: 0 });
+});
+
+test('throwing policy fixtures keep earlier and later observations and record only safe failure details', async () => {
+  const observations = await fixtureObservations(request => {
+    if (!request.deviceRegistered) throw new Error(canary);
+    return decide(request);
+  }, events => {
+    if (events.length === 120) throw new Error(canary);
+    return detect(events);
+  });
+  assert.equal(observations.size, 12);
+  for (const id of ['s06.unregistered', 's09.reads120']) assert.equal(observations.get(id).executionStatus, 'fail');
+  for (const id of ['s06.registered', 's07.verified', 's09.reads30', 's09.reads121']) assert.equal(observations.get(id).executionStatus, 'pass');
+  assert.equal(observations.get('s06.unregistered').requestId, null);
+  assert.equal(JSON.stringify([...observations.values()]).includes(canary), false);
+});
+
+test('a fixture status without a completed verdict stays unverified, and a runner error preserves other sources', async () => {
+  const checkedAt = new Date().toISOString();
+  const report = await collectEvidence({ recoveryEnv, workingCopy, fetcher: simulatedHttp,
+    localAccess: () => [{ caseId: 's04.local-own' }, { caseId: 's04.local-own', status: 200, checkedAt },
+      { caseId: 's04.local-other' }] });
+  const incomplete = row(report, 's04.local-own');
+  assert.equal(incomplete.httpStatus, 200);
+  assert.equal(incomplete.checkedAt, checkedAt);
+  assert.equal(incomplete.executionStatus, 'unavailable');
+  assert.equal(report.cliFixtureRun, 'unavailable');
+  assert.equal(report.summary.cliFixtures.pass, 0);
+  assert.equal(row(report, 's04.local-other').executionStatus, 'unavailable');
+  assert.equal(row(report, 's04.local-other').httpStatus, null);
+  assert.equal(row(report, 's11.local-approved').executionStatus, 'pending');
+  const interrupted = await collectEvidence({ recoveryEnv, workingCopy, fetcher: simulatedHttp,
+    localAccess() { throw new Error(canary); } });
+  assert.equal(interrupted.cliFixtureRun, 'fail');
+  assert.equal(interrupted.summary.cliFixtures.pending, interrupted.summary.cliFixtures.total);
+  assert.deepEqual(interrupted.summary.http, report.summary.http);
+  assert.deepEqual(interrupted.summary.policyFixtures, report.summary.policyFixtures);
+  assert.equal(JSON.stringify(interrupted).includes(canary), false);
+});
+
 test('README attributes the provided engine and identifies all five student implementations', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme.replaceAll('**', ''), /ALEPH SDP 엔진은 운영자가 제공/u);
@@ -340,4 +458,33 @@ test('README attributes the provided engine and identifies all five student impl
   assert.ok(student);
   for (const component of ['판정기', '탐지 규칙', '접속 앱', '금고', '운영 대시보드']) assert.ok(student.includes(component));
   assert.doesNotMatch(student, /ALEPH SDP 엔진/u);
+});
+
+test('README and private submission notes attribute the saved deployment and local fixture observations', t => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const snapshot = readme.match(/artifacts\/stage12-evidence-([a-f0-9]{40})\.json/u);
+  assert.ok(snapshot);
+  const latest = readme.indexOf('### 최근 보관한 12단계 학생 검증 결과');
+  assert.ok(latest >= 0 && latest < readme.indexOf('### 과거 관측 · 11단계 배포'));
+  assert.doesNotMatch(readme.split('## 설치와 실행')[0], /12단계 배포와 공식 최종 시험은 대기/u);
+  const snapshotPath = new URL('../' + snapshot[0], import.meta.url);
+  const notesPath = new URL('../bundle-notes.json', import.meta.url);
+  if (!existsSync(snapshotPath) || !existsSync(notesPath)) return t.skip('private evidence files are absent from a clean checkout');
+  const saved = JSON.parse(readFileSync(snapshotPath));
+  const { explanation, blockedAt } = JSON.parse(readFileSync(notesPath));
+  assert.equal(blockedAt, saved.recovery.blockedAt);
+  assert.equal(snapshot[1], saved.project.deploymentRevision);
+  const [http, fixtures, limits] = explanation.split('\n');
+  const passed = source => saved.rows.filter(r => source.includes(r.evidenceSource) && r.executionStatus === 'pass').length;
+  assert.ok(http.includes(snapshot[1].slice(0, 7)));
+  assert.ok(http.includes(saved.project.deploymentStage + '단계'));
+  assert.ok(http.includes('배포·원본 HTTP ' + passed(['app-http', 'origin-http']) + '건'));
+  assert.ok(http.includes('메모 목록'));
+  assert.doesNotMatch(http, /비로그인 개별 조회/u);
+  assert.ok(fixtures.includes('로컬 가상 판정·탐지 ' + passed(['synthetic']) + '건'));
+  assert.ok(fixtures.includes('CLI 전용 격리 API ' + passed(['fixture-api']) + '건'));
+  for (const [label, status] of [['수동 대기', 'pending'], ['확인 불가', 'unavailable']]) {
+    assert.ok(limits.includes(label + ' ' + saved.rows.filter(r => r.executionStatus === status).length + '행'));
+  }
+  assert.match(limits, /공식 사례 목록·실행 건수·미실행 건수·채점 결과는 미제공/u);
 });
