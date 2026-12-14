@@ -1,0 +1,26 @@
+[
+    {
+        "source":  "https://attack.mitre.org/techniques/T1041/",
+        "evidence":  "MITRE ATT\u0026CK T1041 - 명령 채널을 통한 자료 유출 징후",
+        "name":  "large_external_transfer",
+        "condition":  "짧은 시간에 외부로 대용량 자료를 반복 전송하는지 확인한다."
+    },
+    {
+        "source":  "https://attack.mitre.org/techniques/T1048/",
+        "evidence":  "MITRE ATT\u0026CK T1048 - 대체 경로를 통한 자료 유출 징후",
+        "name":  "unknown_destination",
+        "condition":  "처음 보는 외부 목적지로 대량의 자료가 전송되는지 확인한다."
+    },
+    {
+        "source":  "https://attack.mitre.org/techniques/T1048/",
+        "evidence":  "MITRE ATT\u0026CK T1048 - 비정상 외부 전송의 보조 징후",
+        "name":  "off_hours_archive",
+        "condition":  "업무 시간 외 압축 파일 외부 전송과 반복 전송 여부를 확인한다."
+    },
+    {
+        "source":  "https://attack.mitre.org/techniques/T1041/",
+        "evidence":  "MITRE ATT\u0026CK T1041 및 T1048 - 비정상 통신 경로를 이용한 유출 징후",
+        "name":  "unusual_channel",
+        "condition":  "명령 통신 경로나 평소 사용하지 않는 경로의 반복 전송을 확인한다."
+    }
+]
