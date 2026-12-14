@@ -1,6 +1,6 @@
 {
   "step": 12,
-  "repoUrl": "https://github.com/roughpenguin/choi-bujang-secret-vault",
+  "repoUrl": "https://github.com/gumin0412-ux/choi-bujang-secret-vault.git",
   "publicAppUrl": "https://choi-bujang-secret-vault-gray-phi.vercel.app",
   "sampleMarker": "SAMPLE_NOTE_1",
   "judgeIssuer": "https://aleph-judge-production.up.railway.app/defense/judge",
