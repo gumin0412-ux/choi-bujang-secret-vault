@@ -194,3 +194,13 @@ npm.cmd run detect:test
 - 재실행 명령: npm run xdr:run -- known-cve
 - 실습 결과: block 8건, alert 8건, record 8건.
 - 실습 경보 기반 검사이며 실제 운영 환경의 차단을 의미하지 않는다.
+## 보너스 XDR-04 지속성 공격 탐지
+
+- MITRE ATT&CK T1543, T1053, T1547.001을 근거로 경보를 분석한다.
+- 서명 없는 신규 서비스, 의심스러운 예약 작업, 시작 폴더 변경을 탐지한다.
+- 확신도 0.85 이상은 block, 0.5 이상은 alert, 나머지는 record로 처리한다.
+- 명확한 공격에 15분 만료 차단 규칙을 적용한다.
+- 기존 ZTNA 및 XDR-01~03 방어 규칙을 유지한다.
+- 재실행 명령: npm run xdr:run -- persistence
+- 실습 결과: block 8건, alert 8건, record 8건.
+- 실습 경보 기반 검사이며 실제 운영 환경의 차단을 의미하지 않는다.

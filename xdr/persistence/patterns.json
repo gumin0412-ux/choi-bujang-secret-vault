@@ -1,0 +1,20 @@
+[
+    {
+        "name":  "unsigned_service",
+        "condition":  "서명 없는 신규 서비스 등록, 서비스 실행 파일 변경, 평소 목록에 없는 자동 실행 서비스 등록을 확인한다. 정상적인 서비스 재시작은 구분한다.",
+        "evidence":  "MITRE ATT\u0026CK T1543 - 시스템 프로세스 생성 및 변경을 통한 지속성 확보 징후",
+        "source":  "https://attack.mitre.org/techniques/T1543/"
+    },
+    {
+        "name":  "suspicious_task",
+        "condition":  "처음 보는 예약 작업에서 비정상적인 실행 시각, 임시 폴더 실행 파일, 임의 문자열 이름 등의 징후가 함께 나타나는지 확인한다.",
+        "evidence":  "MITRE ATT\u0026CK T1053 - 예약 작업을 이용한 비정상적인 프로그램 실행 및 지속성 확보 징후",
+        "source":  "https://attack.mitre.org/techniques/T1053/"
+    },
+    {
+        "name":  "startup_change",
+        "condition":  "시작 폴더에 평소 목록에 없는 프로그램이 추가되거나 다른 자동 실행 항목과 동일한 의심 파일을 참조하는지 확인한다. 단순 목록 조회는 제외한다.",
+        "evidence":  "MITRE ATT\u0026CK T1547.001 - 시작 폴더 및 로그인 자동 실행 항목 변경을 통한 지속성 확보 징후",
+        "source":  "https://attack.mitre.org/techniques/T1547/001/"
+    }
+]
