@@ -1,0 +1,20 @@
+[
+    {
+        "name":  "admin_group_addition",
+        "condition":  "일반 계정이 관리자 그룹에 새로 추가되거나 승인되지 않은 관리자 권한을 부여받는 상황을 확인한다. 정상적인 승인 변경과 구분한다.",
+        "evidence":  "MITRE ATT\u0026CK T1098.007 - 추가 그룹 등록을 통한 계정 권한 변경 징후",
+        "source":  "https://attack.mitre.org/techniques/T1098/007/"
+    },
+    {
+        "name":  "unusual_admin_command",
+        "condition":  "일반 계정에서 처음 보는 관리자 명령 실행과 비정상적인 권한 상승 징후가 함께 나타나는지 확인한다. 명령 실행만으로 취약점 악용을 확정하지 않는다.",
+        "evidence":  "MITRE ATT\u0026CK T1068 - 취약점 악용에 의한 권한 상승 가능성을 검토하기 위한 보조 징후",
+        "source":  "https://attack.mitre.org/techniques/T1068/"
+    },
+    {
+        "name":  "off_hours_privilege",
+        "condition":  "업무 시간 밖에서 평소와 다른 관리자 권한 사용이 발생하는지 확인한다. 시간대 하나만으로 차단하지 않는다.",
+        "evidence":  "MITRE ATT\u0026CK T1078 - 정상 계정 악용 가능성을 검토하기 위한 비정상적인 권한 사용 징후",
+        "source":  "https://attack.mitre.org/techniques/T1078/"
+    }
+]

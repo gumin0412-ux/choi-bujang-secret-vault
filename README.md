@@ -204,3 +204,13 @@ npm.cmd run detect:test
 - 재실행 명령: npm run xdr:run -- persistence
 - 실습 결과: block 8건, alert 8건, record 8건.
 - 실습 경보 기반 검사이며 실제 운영 환경의 차단을 의미하지 않는다.
+## 보너스 XDR-05 권한 상승 공격 탐지
+
+- MITRE ATT&CK T1068, T1078, T1098.007을 근거로 경보를 분석한다.
+- 관리자 그룹 추가, 비정상적인 관리자 명령, 업무 시간 외 권한 사용을 탐지한다.
+- 확신도 0.85 이상은 block, 0.5 이상은 alert, 나머지는 record로 처리한다.
+- 명확한 공격에는 계정 기반 3분 만료 차단 규칙을 적용한다.
+- 기존 ZTNA 및 XDR-01~04 방어 규칙을 유지한다.
+- 재실행 명령: npm run xdr:run -- privilege
+- 실습 결과: block 9건, alert 8건, record 9건.
+- 실습용 계정 정보를 이용한 검사이며 실제 운영 세션 회수를 의미하지 않는다.
