@@ -1,0 +1,20 @@
+[
+  {
+    "name": "rapid_login_failure",
+    "condition": "동일 출발 주소에서 짧은 시간 동안 로그인 실패가 집중적으로 발생한다.",
+    "evidence": "MITRE ATT&CK T1110 - Brute Force",
+    "source": "https://attack.mitre.org/techniques/T1110/"
+  },
+  {
+    "name": "password_guessing",
+    "condition": "동일 계정에서 비밀번호를 반복적으로 변경해 입력하며 로그인 실패가 누적된다.",
+    "evidence": "MITRE ATT&CK T1110.001 - Password Guessing",
+    "source": "https://attack.mitre.org/techniques/T1110/001/"
+  },
+  {
+    "name": "password_spraying",
+    "condition": "동일 출발 주소에서 여러 계정에 같은 비밀번호를 반복적으로 시도한다.",
+    "evidence": "MITRE ATT&CK T1110.003 - Password Spraying",
+    "source": "https://attack.mitre.org/techniques/T1110/003/"
+  }
+]
