@@ -1,0 +1,20 @@
+[
+    {
+        "name":  "jndi_header",
+        "condition":  "요청 머리글에서 완전한 원격 조회 구문이 확인된다. 단순 키워드와 중괄호는 제외한다.",
+        "evidence":  "CVE-2021-44228 및 MITRE ATT\u0026CK T1190 - 로그 입력을 통한 원격 조회 악용 징후",
+        "source":  "https://logging.apache.org/security.html"
+    },
+    {
+        "name":  "jndi_parameter",
+        "condition":  "요청 주소 또는 입력 인자에서 완전한 원격 조회 구문이 확인된다. 취약점 이름 검색은 제외한다.",
+        "evidence":  "CVE-2021-44228 및 MITRE ATT\u0026CK T1190 - 공개 애플리케이션 입력을 통한 취약점 악용 징후",
+        "source":  "https://attack.mitre.org/techniques/T1190/"
+    },
+    {
+        "name":  "vulnerability_scanner",
+        "condition":  "알려진 취약점 점검 도구의 흔적을 확인한다. 도구 이름만으로 차단하지 않고 명확한 악용 징후를 함께 확인한다.",
+        "evidence":  "MITRE ATT\u0026CK T1595.002 - 알려진 취약점 탐색 활동",
+        "source":  "https://attack.mitre.org/techniques/T1595/002/"
+    }
+]
