@@ -14,6 +14,26 @@ try {
   // Storage may be unavailable.
 }
 
+if (!window.supabase?.createClient) {
+  try {
+    await new Promise((resolve, reject) => {
+      const sdk = document.createElement('script');
+      sdk.src = '/vendor/supabase.js';
+      sdk.onload = resolve;
+      sdk.onerror = reject;
+      document.head.append(sdk);
+    });
+
+    if (!window.supabase?.createClient) {
+      throw new Error('SDK unavailable');
+    }
+  } catch {
+    document.querySelector('#message').textContent =
+      'Login unavailable. Reload the page.';
+    throw new Error('Login SDK unavailable');
+  }
+}
+
 const client = window.supabase.createClient(
   config.url,
   config.publishableKey,
