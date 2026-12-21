@@ -226,3 +226,32 @@ npm.cmd run detect:test
 - 재실행 명령: npm run xdr:run -- exfiltration
 - 실습 결과: block 10건, alert 10건, record 10건.
 - 실습 경보 기반 검사이며 실제 운영 네트워크 차단을 의미하지 않는다.
+
+## 21단계 학생 작성 — 케셰브 실행 설명서와 시스템 구성도
+
+케셰브는 로그인 정보와 기기·세션, 업무 앱 접근 판정,
+접속 및 XDR 보안 기록, AI 설명, 조치 상태, 설치 패키지의
+알려진 취약점 조회 결과를 사용자가 확인하는 로컬 보안 Agent이다.
+
+- 앱 버전은 0.2.21이다.
+- Windows PowerShell에서 실행한다.
+- 수업 기준 Node.js는 24.19.0이며 공식 시작 도구는 22~24를 지원한다.
+- Git 최상위 폴더에서 on-client로 이동해 실행한다.
+- 기본 브라우저 주소는 http://127.0.0.1:5189/ 이다.
+- 학생 화면 구현은 on-client/student/extension.mjs에 있다.
+- 제공된 화면과 서버가 조회·인증·취소를 담당하며 학생 함수가 전달된 결과를 표시한다.
+
+```powershell
+Set-Location .\on-client
+npm.cmd run check
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1
+```
+
+기본 실행은 PowerShell 창에서 Ctrl+C로 종료한다.
+다시 실행할 때는 같은 on-client 폴더에서 공식 실행 명령을 사용한다.
+
+브라우저는 로컬 앱 서버를 통해 접근 제어·XDR 시스템과
+수업용 AI 게이트웨이에 연결한다.
+실제 운영 연결과 조치 집행은 별도 확인이 필요하다.
+
+[학생용 실행 설명서·Mermaid 시스템 구성도·장애 복구·확인 기록](on-client/docs/STUDENT_RUNBOOK.md)
