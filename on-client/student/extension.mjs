@@ -1,0 +1,108 @@
+// 이 파일은 학생이 같은 프로젝트에서 이어서 구현합니다.
+// 제공 UI를 받은 것만으로 단계 완료를 인정하지 않습니다.
+export function createStudentView() {
+  return {
+    renderIdentity({ me, devices, sessions }) {
+      const root = document.createElement('section');
+
+      const value = v => String(v ?? '').trim() || '확인 불가';
+
+      const device = d => {
+        const status = d?.status === 'compliant'
+          ? '보안 기준 충족'
+          : d?.status === 'noncompliant'
+          ? '보안 기준 미충족'
+          : '확인 불가';
+
+        return value(d?.label) + ' (ID: ' +
+          value(d?.id) + ') · ' + status;
+      };
+
+      const session = s => {
+        const status = s?.status === 'active'
+          ? '활성'
+          : s?.status === 'expired'
+          ? '만료'
+          : s?.status === 'revoked'
+          ? '철회됨'
+          : '확인 불가';
+
+        return 'ID: ' + value(s?.id) + ' · ' + status;
+      };
+
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+
+      function show(title, input, draw) {
+        const mode = input?.mode === 'demo'
+          ? '예제 자료'
+          : input?.mode === 'disconnected'
+          ? '연결 없음'
+          : input?.mode === 'unknown'
+          ? '확인 불가'
+          : '';
+
+        const heading = document.createElement('h3');
+        heading.textContent = title + (mode ? ' · ' + mode : '');
+        root.appendChild(heading);
+
+        if (input?.status === 'loading') {
+          return line('불러오는 중');
+        }
+
+        if (input?.status === 'error') {
+          return line('연결 실패: ' + value(input.error?.message));
+        }
+
+        if (input?.status !== 'ok' || input.data == null) {
+          return line('확인 불가');
+        }
+
+        draw(input.data);
+      }
+
+      function list(rows, format, empty) {
+        if (!Array.isArray(rows)) {
+          return line('확인 불가');
+        }
+
+        if (!rows.length) {
+          return line(empty);
+        }
+
+        for (const row of rows) {
+          line(format(row));
+        }
+      }
+
+      show('현재 계정', me, data => {
+        line('사용자: ' + value(data.user?.label) +
+          ' (ID: ' + value(data.user?.id) + ')');
+
+        line('현재 기기: ' + device(data.device));
+
+        line('현재 세션: ' + session(data.session));
+      });
+
+      show('기기 목록', devices, rows => {
+        list(rows, device, '표시할 기기 없음');
+      });
+
+      show('세션 목록', sessions, rows => {
+        list(rows, session, '표시할 세션 없음');
+      });
+
+      return root;
+    },
+    renderDecision() { return '학생 구현 대기: 서버의 판정과 이유를 연결하세요.'; },
+    renderEvents() { return '학생 구현 대기: 본인 접속·XDR 기록을 연결하세요.'; },
+    renderStatus() { return '학생 구현 대기: 기기·세션·알림과 연결 점검 상태를 구분하세요.'; },
+    renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
+    renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
+    renderExplanation() { return '학생 구현 대기: 선택한 사건의 근거·규칙·현재 상태와 AI 설명을 연결하세요. 제안은 자동 실행하지 않습니다.'; },
+    renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
+  };
+}
