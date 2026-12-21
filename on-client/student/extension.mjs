@@ -218,12 +218,84 @@ export function createStudentView() {
           add(box, 'p', '접속 상태 ' + describe(access, e.state.access));
           add(box, 'p', '세션 상태 ' + describe(sessions, e.state.session));
           add(box, 'p', '기기 상태 ' + describe(devices, e.state.device));
+          if (e.supportedActions?.length) {
+            add(box, 'p', '아직 지원하지 않는 조치입니다. 조치 실행 연결은 준비 중입니다.');
+            for (const action of e.supportedActions) {
+              const button = add(box, 'button', action + ' 미지원');
+              button.type = 'button';
+              button.disabled = true;
+            }
+          }
         }
         draw();
       }
       return root;
     },
-    renderStatus() { return '학생 구현 대기: 기기·세션·알림과 연결 점검 상태를 구분하세요.'; },
+    renderStatus({ devices, sessions, notifications, diagnostics, mode }) {
+      const root = document.createElement('section');
+      function add(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        root.appendChild(el);
+        return el;
+      }
+      if (mode === 'demo') add('p', '예제 자료');
+      if (mode === 'disconnected') add('p', '연결 없음');
+      if (mode === 'unknown') add('p', '연결 상태 확인 불가');
+      function ready(r, name, retry) {
+        if (r.status === 'ok') return true;
+        if (r.status === 'loading') add('p', name + ' 불러오는 중');
+        else if (r.status === 'error') {
+          const timeout = /TIMEOUT/i.test(r.error?.code || '') ? '시간 초과 · ' : '';
+          add('p', timeout + name + '를 불러오지 못했습니다: ' + (r.error?.message || '원인 확인 불가'));
+          add('p', '다시 시도하려면 ' + retry + ' 버튼을 직접 누르세요.');
+        } else add('p', retry + ' 버튼을 눌러 확인하세요.');
+        return false;
+      }
+      const device = { compliant: '보안 기준 충족', noncompliant: '보안 기준 미충족', unknown: '확인 불가' };
+      const session = { active: '활성', expired: '만료', revoked: '철회됨', unknown: '확인 불가' };
+      function list(r, title, empty, field, labels) {
+        add('h3', title);
+        if (!ready(r, title + ' 정보', '위쪽 다시 불러오기')) return;
+        if (!Array.isArray(r.data)) return add('p', title + ' 확인 불가');
+        if (!r.data.length) add('p', empty);
+        for (const row of r.data) {
+          add('p', row[field] + ' · ' + (labels[row.status] ?? '확인 불가') + '(' + row.status + ')');
+        }
+      }
+      list(devices, '기기', '등록된 기기가 없습니다.', 'label', device);
+      list(sessions, '세션', '현재 연결이 없습니다.', 'id', session);
+      add('p', '세션 조회 범위는 현재 검증된 연결 한 개입니다.');
+      add('h3', '알림');
+      if (!notifications.length) add('p', '주의할 알림이 없습니다.');
+      for (const n of notifications) add('p', n.resource + ' · ' + n.code + ' · ' + n.message);
+      add('h3', '진단 정보');
+      let text = '';
+      if (ready(diagnostics, '진단 정보', '도움정보 불러오기')) {
+        const d = diagnostics.data;
+        const fields = { requestId: d?.requestId, component: d?.component, version: d?.version,
+          checkedAt: d?.checkedAt, 'engine.mode': d?.engine?.mode, 'engine.code': d?.engine?.code };
+        if (Object.values(fields).every(v => typeof v === 'string' && v.trim())) {
+          text = Object.entries(fields).map(([k, v]) => k + ': ' + v).join('\n');
+          add('pre', text);
+        } else add('p', '진단 정보 확인 불가');
+      }
+      add('p', '도움 요청에 필요한 진단 정보 여섯 항목만 복사합니다.');
+      const button = add('button', '도움정보 복사');
+      button.type = 'button';
+      button.disabled = !text;
+      const result = add('p', '');
+      button.addEventListener('click', async () => {
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          result.textContent = '진단 정보를 복사했습니다.';
+        } catch {
+          result.textContent = '복사하지 못했습니다. 표시된 진단 정보를 직접 복사하세요.';
+        }
+      });
+      return root;
+    },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
     renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
     renderExplanation() { return '학생 구현 대기: 선택한 사건의 근거·규칙·현재 상태와 AI 설명을 연결하세요. 제안은 자동 실행하지 않습니다.'; },
