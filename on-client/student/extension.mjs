@@ -297,8 +297,94 @@ export function createStudentView() {
       return root;
     },
     renderVulnerabilities() { return '학생 구현 대기: 정확한 설치 버전·OSV 출처·조회 시각·부분 결과·조회 실패를 구분하세요.'; },
-    renderAiConnection() { return '학생 구현 대기: 모델 응답 점검과 실제 사건 설명을 구분하고 AI 오류·취소·수동 복구를 안내하세요.'; },
-    renderExplanation() { return '학생 구현 대기: 선택한 사건의 근거·규칙·현재 상태와 AI 설명을 연결하세요. 제안은 자동 실행하지 않습니다.'; },
+    renderAiConnection({ status, mode, data, error, checkedAt, explanationAccepted }) {
+      const root = document.createElement('section');
+      function line(text) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        root.appendChild(p);
+      }
+      if (mode === 'demo') line('예제 자료(demo) · 실제 연결 확인 불가');
+      if (status === 'idle') {
+        line('AI 연결 점검 전');
+      } else if (status === 'loading') {
+        line('AI 연결 점검 중');
+      } else if (status === 'error') {
+        const code = error?.code || 'AI_REQUEST_UNVERIFIED';
+        line(code + ': ' + (error?.message || 'AI 연결 확인 불가'));
+        switch (code) {
+          case 'ON_AI_PROVISIONING_PENDING':
+            line('권한 준비 중입니다. 담당자에게 계정 연결과 앱 권한 발급을 확인해 주세요.');
+            break;
+          case 'WB_CLCO_AUTH_REQUIRED':
+            line('인증 실패입니다. 계정 연결을 다시 확인하고 담당자에게 문의하세요.');
+            break;
+          case 'WB_CLCO_ACCESS_BLOCKED':
+            line('접근 제한 상태입니다. 계정 연결과 이용 권한을 담당자에게 확인하세요.');
+            break;
+          case 'WB_CLCO_COHORT_BUDGET_EXHAUSTED':
+            line('반 사용량이 소진됐습니다. 담당자에게 문의하세요.');
+            break;
+          case 'WB_CLCO_LIMIT_REACHED':
+            line('이용 한도에 도달했습니다. 담당자에게 문의하세요.');
+            break;
+          case 'WB_CLCO_SESSION_CLOSED':
+            line('이용 시간 외입니다. 수업 이용 시간을 확인하세요.');
+            break;
+          case 'WB_CLCO_RATE_LIMITED':
+            line('요청 제한 상태입니다. 잠시 뒤 다시 점검하세요.');
+            break;
+          case 'TIMEOUT':
+          case 'ENGINE_TIMEOUT':
+          case 'REQUEST_TIMEOUT':
+          case 'WB_CLCO_TIMEOUT':
+            line('시간 초과입니다. 잠시 뒤 다시 점검하세요.');
+            break;
+          case 'NETWORK_ERROR':
+            line('네트워크 연결을 확인하고 잠시 뒤 다시 점검하세요.');
+            break;
+          case 'CANCELLED':
+          case 'REQUEST_CANCELLED':
+          case 'WB_CLCO_CANCELLED':
+            line('점검 취소됨. 이전 결과는 현재 결과가 아닙니다.');
+            break;
+          case 'MODEL_NOT_CONFIGURED':
+          case 'ON_AI_MODEL_LIST_EMPTY':
+            line('사용 가능한 모델이 없습니다. 담당자에게 모델 허용 설정을 확인하세요.');
+            break;
+          default:
+            line('연결 확인 불가. 네트워크를 확인하고 잠시 뒤 다시 점검하세요. 담당자에게 계정 연결과 앱 권한을 확인하세요.');
+        }
+        line('다시 점검하려면 현재 API 연결 점검 버튼을 직접 누르세요.');
+      } else if (status === 'ok' && data?.transportChecked === true &&
+                 ['test', 'verified'].includes(data.audienceAuthorization)) {
+        line(data.audienceAuthorization === 'test' ? '시험 연결 점검(test)' : '앱 권한 확인 후 점검(verified)');
+        line('응답 모델 수 ' + data.modelCount + ' · 점검 시각 ' + checkedAt);
+        if (data.modelCount === 0) line('응답 모델이 없습니다. 담당자에게 모델 허용 설정을 확인하세요.');
+        line('연결만 점검했습니다. 사건 설명은 아직 실행하지 않았습니다. 보안 기록에서 별도로 요청하세요.');
+      } else {
+        line('AI 연결 점검 결과 확인 불가');
+      }
+      return root;
+    },
+    renderExplanation({ event, explanation, checkedAt }) {
+      const root = document.createElement('section');
+      if (explanation.status === 'ok' && event?.id && explanation.data?.summary) {
+        root.setAttribute('data-student-explanation-event', event.id);
+        root.textContent = '사건 ID ' + event.id + ' · ' + explanation.data.summary;
+      } else if (explanation.status === 'error') {
+        const err = explanation.error;
+        root.textContent = '사건 설명 실패 · ' + (err?.code || 'AI_REQUEST_UNVERIFIED') +
+          ': ' + (err?.message || '응답 확인 불가') + ' 기록은 그대로 유지됩니다.';
+      } else if (explanation.status === 'loading') {
+        root.textContent = '사건 설명 요청 중';
+      } else if (explanation.status === 'idle') {
+        root.textContent = '사건 설명 요청 전';
+      } else {
+        root.textContent = '사건 설명 확인 불가. 기록은 그대로 유지됩니다.';
+      }
+      return root;
+    },
     renderAction() { return '학생 구현 대기: 현재 사건·조치·실제 대상·사람 확인·ACK와 원천 효과·unknown을 구분하세요.'; },
   };
 }
